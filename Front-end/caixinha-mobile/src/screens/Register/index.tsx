@@ -29,14 +29,18 @@ interface RegisterScreenProps {
 type FocusedField =
   | "name"
   | "company"
+  | "email"
   | "login"
   | "password"
   | "confirmPassword"
   | null;
 
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 export function RegisterScreen({ onBackToLogin }: RegisterScreenProps) {
   const [name, setName] = useState("");
   const [company, setCompany] = useState("");
+  const [email, setEmail] = useState("");
   const [login, setLogin] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -44,14 +48,23 @@ export function RegisterScreen({ onBackToLogin }: RegisterScreenProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const scrollViewRef = useRef<ComponentRef<typeof ScrollContent>>(null);
   const companyInputRef = useRef<ComponentRef<typeof Input>>(null);
+  const emailInputRef = useRef<ComponentRef<typeof Input>>(null);
   const loginInputRef = useRef<ComponentRef<typeof Input>>(null);
   const passwordInputRef = useRef<ComponentRef<typeof Input>>(null);
   const confirmPasswordInputRef = useRef<ComponentRef<typeof Input>>(null);
 
+  function scrollFormToBottom() {
+    setTimeout(() => {
+      scrollViewRef.current?.scrollToEnd({ animated: true });
+    }, 120);
+  }
+
   async function handleRegister() {
     const trimmedName = name.trim();
     const trimmedCompany = company.trim();
+    const trimmedEmail = email.trim().toLowerCase();
     const trimmedLogin = login.trim();
 
     if (!trimmedCompany) {
@@ -60,8 +73,19 @@ export function RegisterScreen({ onBackToLogin }: RegisterScreenProps) {
       return;
     }
 
-    if (!trimmedName || !trimmedLogin || !password || !confirmPassword) {
+    if (
+      !trimmedName ||
+      !trimmedEmail ||
+      !trimmedLogin ||
+      !password ||
+      !confirmPassword
+    ) {
       setError("Preencha todos os campos obrigatórios.");
+      return;
+    }
+
+    if (!EMAIL_REGEX.test(trimmedEmail)) {
+      setError("Informe um endereço de e-mail válido.");
       return;
     }
 
@@ -82,6 +106,7 @@ export function RegisterScreen({ onBackToLogin }: RegisterScreenProps) {
       await api.post("/auth/register", {
         name: trimmedName,
         company: trimmedCompany,
+        email: trimmedEmail,
         login: trimmedLogin,
         password,
       });
@@ -102,7 +127,7 @@ export function RegisterScreen({ onBackToLogin }: RegisterScreenProps) {
 
   return (
     <Container behavior={Platform.OS === "ios" ? "padding" : "height"}>
-      <ScrollContent>
+      <ScrollContent ref={scrollViewRef}>
         <FormWrapper>
           <Header>
             <Title>Criar conta</Title>
@@ -146,6 +171,30 @@ export function RegisterScreen({ onBackToLogin }: RegisterScreenProps) {
               autoCapitalize="words"
               returnKeyType="next"
               editable={!loading}
+              onSubmitEditing={() => emailInputRef.current?.focus()}
+            />
+          </FieldGroup>
+
+          <FieldGroup>
+            <Label>E-mail</Label>
+            <Input
+              ref={emailInputRef}
+              $isFocused={focusedField === "email"}
+              value={email}
+              onChangeText={(text) => {
+                setEmail(text);
+                if (error) setError(null);
+              }}
+              onFocus={() => setFocusedField("email")}
+              onBlur={() => setFocusedField(null)}
+              placeholder="seuemail@exemplo.com"
+              placeholderTextColor={colors.textMuted}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoCorrect={false}
+              textContentType="emailAddress"
+              returnKeyType="next"
+              editable={!loading}
               onSubmitEditing={() => loginInputRef.current?.focus()}
             />
           </FieldGroup>
@@ -160,7 +209,10 @@ export function RegisterScreen({ onBackToLogin }: RegisterScreenProps) {
                 setLogin(text);
                 if (error) setError(null);
               }}
-              onFocus={() => setFocusedField("login")}
+              onFocus={() => {
+                setFocusedField("login");
+                scrollFormToBottom();
+              }}
               onBlur={() => setFocusedField(null)}
               placeholder="Usado para entrar"
               placeholderTextColor={colors.textMuted}
@@ -182,7 +234,10 @@ export function RegisterScreen({ onBackToLogin }: RegisterScreenProps) {
                 setPassword(text);
                 if (error) setError(null);
               }}
-              onFocus={() => setFocusedField("password")}
+              onFocus={() => {
+                setFocusedField("password");
+                scrollFormToBottom();
+              }}
               onBlur={() => setFocusedField(null)}
               placeholder="Crie uma senha"
               placeholderTextColor={colors.textMuted}
@@ -205,7 +260,10 @@ export function RegisterScreen({ onBackToLogin }: RegisterScreenProps) {
                 setConfirmPassword(text);
                 if (error) setError(null);
               }}
-              onFocus={() => setFocusedField("confirmPassword")}
+              onFocus={() => {
+                setFocusedField("confirmPassword");
+                scrollFormToBottom();
+              }}
               onBlur={() => setFocusedField(null)}
               placeholder="Repita a senha"
               placeholderTextColor={colors.textMuted}

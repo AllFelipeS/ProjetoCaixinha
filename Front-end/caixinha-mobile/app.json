@@ -17,6 +17,7 @@
     "android": {
       "package": "com.afpsdigital.notafacil",
       "versionCode": 1,
+      "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "foregroundImage": "./assets/IconNota.jpeg",
         "backgroundColor": "#FFFFFF"

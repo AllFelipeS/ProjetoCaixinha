@@ -20,14 +20,22 @@ import {
   FlatList,
   Keyboard,
   LayoutRectangle,
+  Linking,
   Modal,
   Platform,
   Share,
   TouchableOpacity,
 } from "react-native";
-import { api } from "../../services/api";
+import { API_ORIGIN, api, getStoredUser } from "../../services/api";
 import { colors } from "../../theme/colors";
+import { ForgotPasswordScreen } from "../ForgotPassword";
+import type { AuthUser } from "../Login";
 import {
+  AccountSummaryCard,
+  AccountSummaryHeading,
+  AccountSummaryLabel,
+  AccountSummaryRow,
+  AccountSummaryValue,
   AmountFieldButton,
   AmountFieldText,
   BottomActionsRow,
@@ -59,12 +67,15 @@ import {
   FormModalTitle,
   GalleryActionButton,
   Header,
+  HeaderActions,
   HeaderBrand,
   HeaderColAmount,
   HeaderColDate,
   HeaderColDesc,
   HeaderIcon,
+  HeaderIconContainer,
   HeaderTitle,
+  HeaderTitleGroup,
   ImagePreviewBackdrop,
   ImagePreviewBox,
   ImagePreviewCloseButton,
@@ -79,6 +90,7 @@ import {
   KeypadKeyText,
   KeypadRow,
   LimitWarningText,
+  LoggedInText,
   LogoutButton,
   LogoutText,
   ModalActionsRow,
@@ -112,6 +124,15 @@ import {
   ReplacePhotoButtonText,
   ReplacePhotoRow,
   ScanFrame,
+  SettingsActionItem,
+  SettingsActionLeft,
+  SettingsActionsList,
+  SettingsActionText,
+  SettingsButton,
+  SettingsCloseButton,
+  SettingsFooterText,
+  SettingsModalHeader,
+  SettingsModalTitle,
   SummaryActionsRow,
   SummaryCard,
   SummaryInfo,
@@ -235,9 +256,60 @@ function resolveMimeType(filename: string): string {
   return "image/jpeg";
 }
 
+function formatWhatsappMessage(
+  rawText: string,
+  company?: string | null,
+  receiptsList: ReceiptItem[] = [],
+): string {
+  let text = rawText;
+
+  const cleanCompany = typeof company === "string" ? company.trim() : "";
+  if (cleanCompany && !/^Empresa:/m.test(text)) {
+    if (text.startsWith("*Nota Fácil*\n")) {
+      text = text.replace(
+        "*Nota Fácil*\n",
+        `*Nota Fácil*\nEmpresa: *${cleanCompany}*\n`,
+      );
+    } else {
+      text = `Empresa: *${cleanCompany}*\n${text}`;
+    }
+  }
+
+  text = text
+    .replace(/^(\s*)Valor:\s*/gm, "$1💰 *Valor:* ")
+    .replace(/^(\s*)Obs\.:\s*/gm, "$1📝 *Observação:* ")
+    .replace(/^(\s*)Foto:\s*/gm, "$1📷 *Foto:* ");
+
+  const urlToId = new Map<string, string>();
+  for (const note of receiptsList) {
+    if (note.imageUrl && note._id) {
+      urlToId.set(note.imageUrl.trim(), note._id);
+    }
+  }
+
+  text = text.replace(
+    /^(\s*📷 \*Foto:\*\s*)(https?:\/\/\S+)$/gm,
+    (fullMatch, prefix: string, url: string) => {
+      if (url.includes("/f/")) {
+        return fullMatch;
+      }
+      const noteId = urlToId.get(url.trim());
+      if (noteId && API_ORIGIN) {
+        return `${prefix}${API_ORIGIN}/f/${noteId}`;
+      }
+      return fullMatch;
+    },
+  );
+
+  return text;
+}
+
 const LIMIT_AMOUNT = 200;
 const MAX_CROP_WIDTH = 1080;
+const SUPPORT_EMAIL = "alfelipesilva1992@gmail.com";
 const appIcon = require("../../../assets/IconNota.jpeg");
+const appConfig = require("../../../app.json");
+const APP_VERSION: string = appConfig?.expo?.version || "1.0.0";
 
 function computeCropRegion(
   photoWidth: number,
@@ -334,6 +406,10 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
   const [closeError, setCloseError] = useState<string | null>(null);
 
   const [isLogoutModalVisible, setIsLogoutModalVisible] = useState(false);
+  const [isSettingsModalVisible, setIsSettingsModalVisible] = useState(false);
+  const [isForgotPasswordModalVisible, setIsForgotPasswordModalVisible] =
+    useState(false);
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [previewImageUri, setPreviewImageUri] = useState<string | null>(null);
   const [removeImage, setRemoveImage] = useState(false);
   const [awaitingWhatsAppReturn, setAwaitingWhatsAppReturn] = useState(false);
@@ -342,6 +418,7 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
 
   const [permission, requestPermission] = useCameraPermissions();
   const cameraRef = useRef<CameraView>(null);
+  const formModalScrollRef = useRef<ComponentRef<typeof FormModalScroll>>(null);
   const dateInputRef = useRef<ComponentRef<typeof ModalInput>>(null);
   const cameraLayoutRef = useRef<LayoutRectangle | null>(null);
   const middleRowLayoutRef = useRef<LayoutRectangle | null>(null);
@@ -381,6 +458,21 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
   }, [fetchReceipts]);
 
   useEffect(() => {
+    let active = true;
+    getStoredUser<AuthUser>()
+      .then((user) => {
+        if (active) {
+          setCurrentUser(user);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
     const subscription = AppState.addEventListener("change", (nextAppState) => {
       const previousState = appStateRef.current;
       appStateRef.current = nextAppState;
@@ -416,6 +508,16 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
 
       if (isLogoutModalVisible) {
         setIsLogoutModalVisible(false);
+        return true;
+      }
+
+      if (isForgotPasswordModalVisible) {
+        setIsForgotPasswordModalVisible(false);
+        return true;
+      }
+
+      if (isSettingsModalVisible) {
+        setIsSettingsModalVisible(false);
         return true;
       }
 
@@ -469,8 +571,10 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
     closing,
     deleteAllModalVisible,
     deletingAll,
+    isForgotPasswordModalVisible,
     isLogoutModalVisible,
     isPostExportModalVisible,
+    isSettingsModalVisible,
     newReceiptVisible,
     previewImageUri,
     saving,
@@ -484,12 +588,18 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
 
     setExporting(true);
     try {
-      const response = await api.get<WhatsappSummaryResponse>(
-        "/receipts/whatsapp-summary",
+      const [response, storedUser] = await Promise.all([
+        api.get<WhatsappSummaryResponse>("/receipts/whatsapp-summary"),
+        getStoredUser<AuthUser>(),
+      ]);
+      const message = formatWhatsappMessage(
+        response.data.text,
+        storedUser?.company || currentUser?.company,
+        receipts,
       );
       setAwaitingWhatsAppReturn(true);
       await Share.share({
-        message: response.data.text,
+        message,
       });
     } catch (err: any) {
       setAwaitingWhatsAppReturn(false);
@@ -945,16 +1055,57 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
     await onLogout();
   }
 
+  async function handleContactSupport() {
+    const mailtoUrl = `mailto:${SUPPORT_EMAIL}?subject=Suporte%20-%20Nota%20F%C3%A1cil`;
+    try {
+      await Linking.openURL(mailtoUrl);
+    } catch {
+      Alert.alert(
+        "Fale conosco",
+        `Não foi possível abrir o aplicativo de e-mail. Entre em contato pelo endereço ${SUPPORT_EMAIL}.`,
+      );
+    }
+  }
+
+  function handleResetPasswordPress() {
+    setIsSettingsModalVisible(false);
+    setIsForgotPasswordModalVisible(true);
+  }
+
   return (
     <Container>
       <Header>
         <HeaderBrand>
-          <HeaderIcon source={appIcon} resizeMode="cover" />
-          <HeaderTitle>Gastos Pessoais</HeaderTitle>
+          <HeaderIconContainer>
+            <HeaderIcon source={appIcon} resizeMode="cover" />
+          </HeaderIconContainer>
+          <HeaderTitleGroup>
+            <HeaderTitle>Gastos Pessoais</HeaderTitle>
+            {currentUser?.login ? (
+              <LoggedInText numberOfLines={1}>
+                Logado como: {currentUser.login}
+              </LoggedInText>
+            ) : null}
+          </HeaderTitleGroup>
         </HeaderBrand>
-        <LogoutButton onPress={() => setIsLogoutModalVisible(true)}>
-          <LogoutText>Sair</LogoutText>
-        </LogoutButton>
+        <HeaderActions>
+          <SettingsButton
+            onPress={() => setIsSettingsModalVisible(true)}
+            accessibilityLabel="Configurações"
+            style={({ pressed }) => ({
+              backgroundColor: pressed ? colors.surface : "transparent",
+            })}
+          >
+            <Ionicons
+              name="settings-outline"
+              size={21}
+              color={colors.textMuted}
+            />
+          </SettingsButton>
+          <LogoutButton onPress={() => setIsLogoutModalVisible(true)}>
+            <LogoutText>Sair</LogoutText>
+          </LogoutButton>
+        </HeaderActions>
       </Header>
 
       <SummaryCard>
@@ -990,7 +1141,13 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
                   size={16}
                   color={colors.success}
                 />
-                <ExportButtonText>Exportar WhatsApp</ExportButtonText>
+                <ExportButtonText
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.85}
+                >
+                  Exportar WhatsApp
+                </ExportButtonText>
               </>
             )}
           </ExportButton>
@@ -1003,12 +1160,14 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
                 opacity: pressed || deletingAll ? 0.65 : 1,
               })}
             >
-              <Ionicons
-                name="trash-outline"
-                size={15}
-                color={colors.danger}
-              />
-              <CloseCycleButtonText>Apagar tudo</CloseCycleButtonText>
+              <Ionicons name="trash-outline" size={15} color={colors.danger} />
+              <CloseCycleButtonText
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.85}
+              >
+                Limpar notas
+              </CloseCycleButtonText>
             </CloseCycleButton>
           ) : null}
         </SummaryActionsRow>
@@ -1174,7 +1333,7 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
         <FormModalOverlay
           behavior={Platform.OS === "ios" ? "padding" : "height"}
         >
-          <FormModalScroll>
+          <FormModalScroll ref={formModalScrollRef}>
             <FormModalCard importantForAutofill="noExcludeDescendants">
               <PreviewHeader>
                 {capturedPhotoUri ? (
@@ -1393,6 +1552,11 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
                   onFocus={() => {
                     setShowKeypad(false);
                     setFocusedField("comment");
+                    setTimeout(() => {
+                      formModalScrollRef.current?.scrollToEnd({
+                        animated: true,
+                      });
+                    }, 120);
                   }}
                   onBlur={() => setFocusedField(null)}
                   placeholder="Explique aqui detalhes sobre a nota"
@@ -1449,7 +1613,7 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
       >
         <ConfirmModalOverlay>
           <ConfirmModalCard>
-            <ConfirmModalTitle>Apagar todas as notas?</ConfirmModalTitle>
+            <ConfirmModalTitle>Limpar todas as notas?</ConfirmModalTitle>
             <ConfirmModalDescription>
               Isso vai excluir permanentemente todas as notas em aberto desta
               lista. Essa ação não pode ser desfeita.
@@ -1481,7 +1645,7 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
                 {deletingAll ? (
                   <ActivityIndicator color="#FFFFFF" size="small" />
                 ) : (
-                  <ModalDangerButtonText>Apagar tudo</ModalDangerButtonText>
+                  <ModalDangerButtonText>Limpar notas</ModalDangerButtonText>
                 )}
               </ModalDangerButton>
             </ModalActionsRow>
@@ -1619,6 +1783,118 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
             </ModalActionsRow>
           </ConfirmModalCard>
         </ConfirmModalOverlay>
+      </Modal>
+
+      <Modal
+        visible={isSettingsModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setIsSettingsModalVisible(false)}
+      >
+        <ConfirmModalOverlay>
+          <ConfirmModalCard>
+            <SettingsModalHeader>
+              <SettingsModalTitle>Configurações</SettingsModalTitle>
+              <SettingsCloseButton
+                onPress={() => setIsSettingsModalVisible(false)}
+                accessibilityLabel="Fechar configurações"
+              >
+                <Ionicons name="close" size={18} color={colors.textMuted} />
+              </SettingsCloseButton>
+            </SettingsModalHeader>
+
+            <AccountSummaryCard>
+              <AccountSummaryHeading>Conta conectada</AccountSummaryHeading>
+              <AccountSummaryRow>
+                <AccountSummaryLabel>Nome</AccountSummaryLabel>
+                <AccountSummaryValue numberOfLines={1}>
+                  {currentUser?.name || "Não informado"}
+                </AccountSummaryValue>
+              </AccountSummaryRow>
+              <AccountSummaryRow>
+                <AccountSummaryLabel>Login</AccountSummaryLabel>
+                <AccountSummaryValue numberOfLines={1}>
+                  {currentUser?.login || "Não informado"}
+                </AccountSummaryValue>
+              </AccountSummaryRow>
+              {currentUser?.email?.trim() ? (
+                <AccountSummaryRow>
+                  <AccountSummaryLabel>E-mail</AccountSummaryLabel>
+                  <AccountSummaryValue numberOfLines={1}>
+                    {currentUser.email.trim()}
+                  </AccountSummaryValue>
+                </AccountSummaryRow>
+              ) : null}
+              {currentUser?.company?.trim() ? (
+                <AccountSummaryRow>
+                  <AccountSummaryLabel>Empresa</AccountSummaryLabel>
+                  <AccountSummaryValue numberOfLines={1}>
+                    {currentUser.company.trim()}
+                  </AccountSummaryValue>
+                </AccountSummaryRow>
+              ) : null}
+            </AccountSummaryCard>
+
+            <SettingsActionsList>
+              <SettingsActionItem
+                onPress={handleContactSupport}
+                style={({ pressed }) => ({
+                  backgroundColor: pressed ? colors.surface : colors.background,
+                })}
+              >
+                <SettingsActionLeft>
+                  <Ionicons
+                    name="mail-outline"
+                    size={20}
+                    color={colors.primary}
+                  />
+                  <SettingsActionText>Fale conosco</SettingsActionText>
+                </SettingsActionLeft>
+                <Ionicons
+                  name="chevron-forward"
+                  size={18}
+                  color={colors.textMuted}
+                />
+              </SettingsActionItem>
+
+              <SettingsActionItem
+                onPress={handleResetPasswordPress}
+                style={({ pressed }) => ({
+                  backgroundColor: pressed ? colors.surface : colors.background,
+                })}
+              >
+                <SettingsActionLeft>
+                  <Ionicons
+                    name="key-outline"
+                    size={20}
+                    color={colors.primary}
+                  />
+                  <SettingsActionText>Redefinir senha</SettingsActionText>
+                </SettingsActionLeft>
+                <Ionicons
+                  name="chevron-forward"
+                  size={18}
+                  color={colors.textMuted}
+                />
+              </SettingsActionItem>
+            </SettingsActionsList>
+
+            <SettingsFooterText>Nota Fácil • v{APP_VERSION}</SettingsFooterText>
+          </ConfirmModalCard>
+        </ConfirmModalOverlay>
+      </Modal>
+
+      <Modal
+        visible={isForgotPasswordModalVisible}
+        animationType="slide"
+        onRequestClose={() => setIsForgotPasswordModalVisible(false)}
+      >
+        <ForgotPasswordScreen
+          initialEmail={currentUser?.email || ""}
+          backButtonLabel="Voltar"
+          onBack={() => setIsForgotPasswordModalVisible(false)}
+          onSuccess={() => setIsForgotPasswordModalVisible(false)}
+        />
       </Modal>
     </Container>
   );

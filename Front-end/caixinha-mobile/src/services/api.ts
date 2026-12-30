@@ -10,6 +10,7 @@ export const USER_STORAGE_KEY = "nota_facil_user";
 // IMPORTANTE: No Expo rodando em celular físico, não use "localhost" ou "127.0.0.1".
 // Substitua pelo IP local da sua máquina na rede Wi-Fi (ex: http://192.168.0.10:3000/api).
 export const API_BASE_URL = "https://nota-facil-api-2so9.onrender.com/api";
+export const API_ORIGIN = API_BASE_URL.replace(/\/api\/?$/, "");
 
 export const api = axios.create({
   baseURL: API_BASE_URL,
@@ -40,7 +41,9 @@ api.interceptors.response.use(
     const requestUrl: string = error?.config?.url || "";
     const isAuthRoute =
       requestUrl.includes("/auth/login") ||
-      requestUrl.includes("/auth/register");
+      requestUrl.includes("/auth/register") ||
+      requestUrl.includes("/auth/forgot-password") ||
+      requestUrl.includes("/auth/reset-password");
 
     if (status === 401 && !isAuthRoute) {
       await removeToken();

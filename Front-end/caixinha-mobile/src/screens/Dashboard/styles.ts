@@ -22,21 +22,58 @@ export const Header = styled.View`
 `;
 
 export const HeaderBrand = styled.View`
+  flex: 1;
   flex-direction: row;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+  margin-right: 8px;
 `;
 
-export const HeaderIcon = styled.Image`
+export const HeaderIconContainer = styled.View`
   width: 30px;
   height: 30px;
   border-radius: 15px;
+  overflow: hidden;
+  align-items: center;
+  justify-content: center;
+  background-color: #1E4DDB;
+`;
+
+export const HeaderIcon = styled.Image`
+  width: 66px;
+  height: 66px;
+  margin-left: -3px;
+  margin-top: -2px;
+`;
+
+export const HeaderTitleGroup = styled.View`
+  flex: 1;
 `;
 
 export const HeaderTitle = styled.Text`
   font-size: 20px;
   font-weight: 700;
   color: ${colors.text};
+`;
+
+export const LoggedInText = styled.Text`
+  font-size: 12px;
+  color: ${colors.textMuted};
+  margin-top: 1px;
+`;
+
+export const HeaderActions = styled.View`
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+`;
+
+export const SettingsButton = styled.Pressable`
+  width: 36px;
+  height: 36px;
+  border-radius: 18px;
+  align-items: center;
+  justify-content: center;
 `;
 
 export const LogoutButton = styled.Pressable`
@@ -68,7 +105,7 @@ export const SummaryInfo = styled.View`
 export const SummaryActionsRow = styled.View`
   flex-direction: row;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   margin-top: 12px;
 `;
 
@@ -99,31 +136,35 @@ export const LimitWarningText = styled.Text`
 `;
 
 export const ExportButton = styled.Pressable`
-  flex: 1;
+  flex: 1.25;
+  min-height: 40px;
   flex-direction: row;
   align-items: center;
   justify-content: center;
-  padding-vertical: 10px;
-  padding-horizontal: 12px;
+  padding-vertical: 9px;
+  padding-horizontal: 10px;
   border-radius: 12px;
   border-width: 1px;
   border-color: ${colors.success};
   background-color: ${colors.successLight};
-  gap: 6px;
+  gap: 5px;
 `;
 
 export const ExportButtonText = styled.Text`
   font-size: 13px;
   font-weight: 600;
   color: ${colors.success};
+  flex-shrink: 1;
 `;
 
 export const CloseCycleButton = styled.Pressable`
+  flex: 0.95;
+  min-height: 40px;
   flex-direction: row;
   align-items: center;
   justify-content: center;
-  padding-vertical: 10px;
-  padding-horizontal: 12px;
+  padding-vertical: 9px;
+  padding-horizontal: 10px;
   border-radius: 12px;
   border-width: 1px;
   border-color: ${colors.dangerBorder};
@@ -135,6 +176,7 @@ export const CloseCycleButtonText = styled.Text`
   font-size: 13px;
   font-weight: 600;
   color: ${colors.danger};
+  flex-shrink: 1;
 `;
 
 export const TableHeader = styled.View`
@@ -384,9 +426,11 @@ export const FormModalScroll = styled.ScrollView.attrs({
     flexGrow: 1,
     justifyContent: 'center',
     paddingHorizontal: 20,
-    paddingVertical: 24,
+    paddingTop: 28,
+    paddingBottom: 120,
   },
   keyboardShouldPersistTaps: 'handled',
+  showsVerticalScrollIndicator: false,
 })`
   flex: 1;
 `;
@@ -752,4 +796,101 @@ export const ImagePreviewBox = styled.Pressable`
 export const ImagePreviewPhoto = styled.Image`
   width: 100%;
   height: 100%;
+`;
+
+/* Modal de Configurações */
+
+export const SettingsModalHeader = styled.View`
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+`;
+
+export const SettingsModalTitle = styled.Text`
+  font-size: 18px;
+  font-weight: 700;
+  color: ${colors.text};
+`;
+
+export const SettingsCloseButton = styled.Pressable`
+  width: 32px;
+  height: 32px;
+  border-radius: 16px;
+  align-items: center;
+  justify-content: center;
+  background-color: ${colors.surface};
+`;
+
+export const AccountSummaryCard = styled.View`
+  padding: 14px;
+  border-radius: 12px;
+  border-width: 1px;
+  border-color: ${colors.border};
+  background-color: ${colors.surface};
+  margin-bottom: 16px;
+  gap: 6px;
+`;
+
+export const AccountSummaryHeading = styled.Text`
+  font-size: 11px;
+  font-weight: 700;
+  color: ${colors.textMuted};
+  text-transform: uppercase;
+  margin-bottom: 2px;
+`;
+
+export const AccountSummaryRow = styled.View`
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+`;
+
+export const AccountSummaryLabel = styled.Text`
+  font-size: 13px;
+  color: ${colors.textMuted};
+`;
+
+export const AccountSummaryValue = styled.Text`
+  flex: 1;
+  font-size: 13px;
+  font-weight: 600;
+  color: ${colors.text};
+  text-align: right;
+`;
+
+export const SettingsActionsList = styled.View`
+  gap: 10px;
+  margin-bottom: 18px;
+`;
+
+export const SettingsActionItem = styled.Pressable`
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding-vertical: 12px;
+  padding-horizontal: 14px;
+  border-radius: 12px;
+  border-width: 1px;
+  border-color: ${colors.border};
+  background-color: ${colors.background};
+`;
+
+export const SettingsActionLeft = styled.View`
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+`;
+
+export const SettingsActionText = styled.Text`
+  font-size: 15px;
+  font-weight: 600;
+  color: ${colors.text};
+`;
+
+export const SettingsFooterText = styled.Text`
+  font-size: 12px;
+  color: ${colors.textMuted};
+  text-align: center;
 `;

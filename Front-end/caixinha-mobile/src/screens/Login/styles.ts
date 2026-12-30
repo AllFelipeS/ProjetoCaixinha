@@ -11,9 +11,10 @@ export const ScrollContent = styled.ScrollView.attrs({
     flexGrow: 1,
     paddingHorizontal: 24,
     paddingTop: 32,
-    paddingBottom: 24,
+    paddingBottom: 80,
   },
   keyboardShouldPersistTaps: 'handled',
+  showsVerticalScrollIndicator: false,
 })`
   flex: 1;
   background-color: ${colors.background};
@@ -41,10 +42,21 @@ export const BrandRow = styled.View`
   margin-bottom: 6px;
 `;
 
-export const BrandIcon = styled.Image`
+export const BrandIconContainer = styled.View`
   width: 44px;
   height: 44px;
   border-radius: 22px;
+  overflow: hidden;
+  align-items: center;
+  justify-content: center;
+  background-color: #1E4DDB;
+`;
+
+export const BrandIcon = styled.Image`
+  width: 96px;
+  height: 96px;
+  margin-left: -4px;
+  margin-top: -2px;
 `;
 
 export const Title = styled.Text`
@@ -84,6 +96,19 @@ export const Input = styled.TextInput<InputProps>`
   border-color: ${({ $isFocused }) =>
     $isFocused ? colors.primary : colors.border};
   padding-horizontal: ${({ $isFocused }) => ($isFocused ? '13px' : '14px')};
+`;
+
+export const ForgotPasswordButton = styled.Pressable`
+  align-self: flex-end;
+  margin-top: -6px;
+  margin-bottom: 12px;
+  padding-vertical: 4px;
+`;
+
+export const ForgotPasswordText = styled.Text`
+  font-size: 13px;
+  color: ${colors.primary};
+  font-weight: 500;
 `;
 
 export const ErrorText = styled.Text`

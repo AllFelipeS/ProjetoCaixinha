@@ -430,7 +430,7 @@ async function getWhatsappSummary(req, res, next) {
           localField: 'userId',
           foreignField: '_id',
           as: 'user',
-          pipeline: [{ $project: { name: 1 } }],
+          pipeline: [{ $project: { name: 1, company: 1 } }],
         },
       },
       {
@@ -445,6 +445,7 @@ async function getWhatsappSummary(req, res, next) {
             { $sort: { effectiveDate: 1, createdAt: 1 } },
             {
               $project: {
+                _id: 1,
                 amount: 1,
                 date: '$effectiveDate',
                 capturedAt: '$effectiveDate',
@@ -452,7 +453,9 @@ async function getWhatsappSummary(req, res, next) {
                 description: 1,
                 comment: 1,
                 isPossibleDuplicate: 1,
+                company: 1,
                 userName: '$user.name',
+                userCompany: '$user.company',
               },
             },
           ],
@@ -487,7 +490,23 @@ async function getWhatsappSummary(req, res, next) {
         ? `${req.query.startDate || '...'} até ${req.query.endDate || '...'}`
         : formattedPeriod;
 
-    const header = `*Nota Fácil*\nPeríodo: ${periodLabel}`;
+    const userCompany = [
+      req.user?.company,
+      receipts[0]?.company,
+      receipts[0]?.userCompany,
+    ]
+      .find((value) => typeof value === 'string' && value.trim().length > 0)
+      ?.trim() || '';
+
+    const headerLines = ['*Nota Fácil*'];
+    if (userCompany) {
+      headerLines.push(`Empresa: *${userCompany}*`);
+    }
+    headerLines.push(`Período: ${periodLabel}`);
+    const header = headerLines.join('\n');
+
+    const host = typeof req.get === 'function' ? req.get('host') : '';
+    const publicBaseUrl = host ? `${req.protocol || 'https'}://${host}` : '';
 
     let body;
     if (receipts.length === 0) {
@@ -502,13 +521,17 @@ async function getWhatsappSummary(req, res, next) {
 
         const itemLines = [
           `${index + 1}. *${dateStr}* - ${desc}${author}`,
-          `   Valor: ${amountStr}`,
+          `   💰 *Valor:* ${amountStr}`,
         ];
         if (comment) {
-          itemLines.push(`   Obs.: ${comment}`);
+          itemLines.push(`   📝 *Observação:* ${comment}`);
         }
         if (item.imageUrl) {
-          itemLines.push(`   Foto: ${item.imageUrl}`);
+          const photoLink =
+            publicBaseUrl && item._id
+              ? `${publicBaseUrl}/f/${item._id}`
+              : item.imageUrl;
+          itemLines.push(`   📷 *Foto:* ${photoLink}`);
         }
         if (item.isPossibleDuplicate) {
           itemLines.push('   ⚠️ _[Possível duplicata de nota já lançada]_');
@@ -613,6 +636,27 @@ async function deleteOpenReceipts(req, res, next) {
   }
 }
 
+async function redirectReceiptImage(req, res) {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).send('ID da imagem inválido.');
+    }
+
+    const receipt = await Receipt.findById(id).select('imageUrl').lean();
+
+    if (!receipt || !receipt.imageUrl || !String(receipt.imageUrl).trim()) {
+      return res.status(404).send('Imagem não encontrada.');
+    }
+
+    return res.redirect(receipt.imageUrl);
+  } catch (error) {
+    console.error('Erro ao redirecionar imagem da nota:', error?.message || error);
+    return res.status(404).send('Imagem não encontrada.');
+  }
+}
+
 module.exports = {
   createReceipt,
   updateReceipt,
@@ -620,4 +664,5 @@ module.exports = {
   getWhatsappSummary,
   closeReceipts,
   deleteOpenReceipts,
+  redirectReceiptImage,
 };

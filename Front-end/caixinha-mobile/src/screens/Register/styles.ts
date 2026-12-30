@@ -11,9 +11,11 @@ export const ScrollContent = styled.ScrollView.attrs({
     flexGrow: 1,
     justifyContent: 'center',
     paddingHorizontal: 24,
-    paddingVertical: 32,
+    paddingTop: 48,
+    paddingBottom: 140,
   },
   keyboardShouldPersistTaps: 'handled',
+  showsVerticalScrollIndicator: false,
 })`
   flex: 1;
   background-color: ${colors.background};

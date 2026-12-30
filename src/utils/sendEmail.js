@@ -1,0 +1,118 @@
+const nodemailer = require('nodemailer');
+
+function getTransporter() {
+  const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS } = process.env;
+
+  if (!SMTP_HOST || !SMTP_PORT || !SMTP_USER || !SMTP_PASS) {
+    throw new Error(
+      'Configuração SMTP incompleta. Defina SMTP_HOST, SMTP_PORT, SMTP_USER e SMTP_PASS.'
+    );
+  }
+
+  const port = Number(SMTP_PORT);
+  const secure = port === 465;
+
+  return nodemailer.createTransport({
+    host: SMTP_HOST,
+    port,
+    secure,
+    auth: {
+      user: SMTP_USER,
+      pass: SMTP_PASS,
+    },
+  });
+}
+
+function buildResetPasswordHtml({ name, code }) {
+  const safeName = name ? String(name).trim() : '';
+  const greeting = safeName ? `Olá, <strong>${safeName}</strong>!` : 'Olá!';
+
+  return `
+<!DOCTYPE html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Código de recuperação — Nota Fácil</title>
+  </head>
+  <body style="margin:0;padding:0;background-color:#F8FAFC;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0F172A;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="padding:32px 16px;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:480px;background-color:#FFFFFF;border:1px solid #E2E8F0;border-radius:16px;overflow:hidden;">
+            <tr>
+              <td style="background-color:#1D4ED8;padding:24px 28px;text-align:center;">
+                <h1 style="margin:0;font-size:22px;font-weight:700;color:#FFFFFF;letter-spacing:0.2px;">Nota Fácil</h1>
+                <p style="margin:6px 0 0;font-size:13px;color:#DBEAFE;">Recuperação de senha</p>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:28px;">
+                <p style="margin:0 0 14px;font-size:15px;line-height:1.5;color:#0F172A;">
+                  ${greeting}
+                </p>
+                <p style="margin:0 0 22px;font-size:14px;line-height:1.6;color:#475569;">
+                  Recebemos uma solicitação para redefinir a senha da sua conta no <strong>Nota Fácil</strong>. Utilize o código de 6 dígitos abaixo no aplicativo:
+                </p>
+                <div style="background-color:#F8FAFC;border:1px solid #CBD5E1;border-radius:12px;padding:18px 16px;text-align:center;margin-bottom:22px;">
+                  <span style="display:inline-block;font-size:32px;font-weight:700;letter-spacing:8px;color:#1D4ED8;font-family:'Courier New',Courier,monospace;">
+                    ${code}
+                  </span>
+                </div>
+                <p style="margin:0 0 10px;font-size:13px;line-height:1.5;color:#475569;">
+                  ⏱️ Este código expira em <strong>15 minutos</strong>.
+                </p>
+                <p style="margin:0;font-size:13px;line-height:1.5;color:#64748B;">
+                  Se você não solicitou esta alteração, pode ignorar este e-mail com segurança — sua senha continuará a mesma.
+                </p>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:16px 28px;background-color:#F8FAFC;border-top:1px solid #E2E8F0;text-align:center;">
+                <p style="margin:0;font-size:12px;color:#94A3B8;">
+                  Nota Fácil • AFPS Digital
+                </p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>
+  `.trim();
+}
+
+async function sendEmail({ to, subject, text, html }) {
+  const transporter = getTransporter();
+  const from = process.env.EMAIL_FROM || process.env.SMTP_USER;
+
+  return transporter.sendMail({
+    from,
+    to,
+    subject,
+    text,
+    html,
+  });
+}
+
+async function sendPasswordResetCodeEmail({ to, name, code }) {
+  const subject = 'Nota Fácil — Código para redefinição de senha';
+  const text = [
+    name ? `Olá, ${name}!` : 'Olá!',
+    '',
+    `Seu código de 6 dígitos para redefinir sua senha no Nota Fácil é: ${code}`,
+    '',
+    'Este código expira em 15 minutos.',
+    'Se você não solicitou esta alteração, ignore este e-mail.',
+  ].join('\n');
+
+  const html = buildResetPasswordHtml({ name, code });
+
+  return sendEmail({ to, subject, text, html });
+}
+
+module.exports = {
+  sendEmail,
+  sendPasswordResetCodeEmail,
+};

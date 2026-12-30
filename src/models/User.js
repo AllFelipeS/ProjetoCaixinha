@@ -20,6 +20,13 @@ const userSchema = new mongoose.Schema(
       lowercase: true,
       index: true,
     },
+    email: {
+      type: String,
+      trim: true,
+      lowercase: true,
+      unique: true,
+      sparse: true,
+    },
     loginEncrypted: {
       type: String,
       required: true,
@@ -33,6 +40,16 @@ const userSchema = new mongoose.Schema(
     password: {
       type: String,
       required: true,
+      select: false,
+    },
+    resetPasswordCode: {
+      type: String,
+      default: null,
+      select: false,
+    },
+    resetPasswordExpires: {
+      type: Date,
+      default: null,
       select: false,
     },
     role: {

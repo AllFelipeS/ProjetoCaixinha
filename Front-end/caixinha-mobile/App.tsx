@@ -5,6 +5,7 @@ import { StatusBar } from "expo-status-bar";
 import React, { useEffect, useState } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { DashboardScreen } from "./src/screens/Dashboard";
+import { ForgotPasswordScreen } from "./src/screens/ForgotPassword";
 import { LoginScreen } from "./src/screens/Login";
 import { RegisterScreen } from "./src/screens/Register";
 import {
@@ -15,7 +16,7 @@ import {
 } from "./src/services/api";
 import { colors } from "./src/theme/colors";
 
-type Screen = "login" | "register" | "dashboard";
+type Screen = "login" | "register" | "forgotPassword" | "dashboard";
 
 export default function App() {
   const [currentScreen, setCurrentScreen] = useState<Screen>("login");
@@ -71,10 +72,17 @@ export default function App() {
         <LoginScreen
           onLoginSuccess={() => setCurrentScreen("dashboard")}
           onNavigateToRegister={() => setCurrentScreen("register")}
+          onNavigateToForgotPassword={() => setCurrentScreen("forgotPassword")}
         />
       )}
       {currentScreen === "register" && (
         <RegisterScreen onBackToLogin={() => setCurrentScreen("login")} />
+      )}
+      {currentScreen === "forgotPassword" && (
+        <ForgotPasswordScreen
+          onBack={() => setCurrentScreen("login")}
+          onSuccess={() => setCurrentScreen("login")}
+        />
       )}
       {currentScreen === "dashboard" && (
         <DashboardScreen onLogout={handleLogout} />

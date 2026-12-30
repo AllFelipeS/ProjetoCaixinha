@@ -8,6 +8,7 @@ const connectDB = require('./config/db');
 const authRoutes = require('./routes/authRoutes');
 const receiptRoutes = require('./routes/receiptRoutes');
 const adminRoutes = require('./routes/adminRoutes');
+const { redirectReceiptImage } = require('./controllers/receiptController');
 
 const app = express();
 
@@ -31,6 +32,7 @@ const healthCheckHandler = (_req, res) => {
 
 app.get('/health', healthCheckHandler);
 app.get('/api/health', healthCheckHandler);
+app.get('/f/:id', redirectReceiptImage);
 
 app.use('/api/auth', authRoutes);
 app.use('/api/receipts', receiptRoutes);

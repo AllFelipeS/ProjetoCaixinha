@@ -6,6 +6,7 @@ import { api, saveToken } from "../../services/api";
 import { colors } from "../../theme/colors";
 import {
   BrandIcon,
+  BrandIconContainer,
   BrandRow,
   Container,
   DeveloperBrand,
@@ -15,6 +16,8 @@ import {
   FieldGroup,
   FooterLinkButton,
   FooterLinkText,
+  ForgotPasswordButton,
+  ForgotPasswordText,
   FormWrapper,
   Header,
   Input,
@@ -30,6 +33,8 @@ import {
 export interface AuthUser {
   id: string;
   name: string;
+  company?: string;
+  email?: string;
   login: string;
   role: "admin" | "user";
 }
@@ -42,6 +47,7 @@ export interface LoginResponse {
 interface LoginScreenProps {
   onLoginSuccess?: (data: LoginResponse) => void;
   onNavigateToRegister?: () => void;
+  onNavigateToForgotPassword?: () => void;
 }
 
 type FocusedField = "login" | "password" | null;
@@ -51,6 +57,7 @@ const appIcon = require("../../../assets/IconNota.jpeg");
 export function LoginScreen({
   onLoginSuccess,
   onNavigateToRegister,
+  onNavigateToForgotPassword,
 }: LoginScreenProps) {
   const [login, setLogin] = useState("");
   const [password, setPassword] = useState("");
@@ -112,7 +119,9 @@ export function LoginScreen({
           <FormWrapper>
           <Header>
             <BrandRow>
-              <BrandIcon source={appIcon} resizeMode="cover" />
+              <BrandIconContainer>
+                <BrandIcon source={appIcon} resizeMode="cover" />
+              </BrandIconContainer>
               <Title>NotaFácil</Title>
             </BrandRow>
             <Subtitle>Controle de gastos pessoais</Subtitle>
@@ -161,6 +170,15 @@ export function LoginScreen({
               onSubmitEditing={handleLogin}
             />
           </FieldGroup>
+
+          {onNavigateToForgotPassword ? (
+            <ForgotPasswordButton
+              onPress={onNavigateToForgotPassword}
+              disabled={loading}
+            >
+              <ForgotPasswordText>Esqueci minha senha?</ForgotPasswordText>
+            </ForgotPasswordButton>
+          ) : null}
 
           {error ? <ErrorText>{error}</ErrorText> : null}
 
