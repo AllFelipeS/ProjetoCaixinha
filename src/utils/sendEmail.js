@@ -28,9 +28,30 @@ function parseSender(rawFrom) {
   };
 }
 
-function buildResetPasswordHtml({ name, code }) {
-  const safeName = name ? String(name).trim() : '';
-  const greeting = safeName ? `Olá, <strong>${safeName}</strong>!` : 'Olá!';
+function escapeHtml(value) {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function buildResetPasswordHtml({ name, login, code }) {
+  const cleanLogin = login ? String(login).trim() : '';
+  const cleanName = name ? String(name).trim() : '';
+  const greetingName = cleanLogin || cleanName;
+  const greeting = greetingName
+    ? `Olá, <strong>${escapeHtml(greetingName)}</strong>!`
+    : 'Olá!';
+
+  const loginBlock = cleanLogin
+    ? `
+                <div style="background-color:#EFF6FF;border:1px solid #BFDBFE;border-radius:12px;padding:12px 16px;text-align:center;margin-bottom:16px;">
+                  <span style="display:block;font-size:12px;color:#475569;margin-bottom:4px;">Seu login de acesso:</span>
+                  <strong style="font-size:16px;color:#1E3A8A;letter-spacing:0.3px;">${escapeHtml(cleanLogin)}</strong>
+                </div>`
+    : '';
 
   return `
 <!DOCTYPE html>
@@ -56,12 +77,13 @@ function buildResetPasswordHtml({ name, code }) {
                 <p style="margin:0 0 14px;font-size:15px;line-height:1.5;color:#0F172A;">
                   ${greeting}
                 </p>
-                <p style="margin:0 0 22px;font-size:14px;line-height:1.6;color:#475569;">
+                <p style="margin:0 0 20px;font-size:14px;line-height:1.6;color:#475569;">
                   Recebemos uma solicitação para redefinir a senha da sua conta no <strong>Nota Fácil</strong>. Utilize o código de 6 dígitos abaixo no aplicativo:
-                </p>
+                </p>${loginBlock}
                 <div style="background-color:#F8FAFC;border:1px solid #CBD5E1;border-radius:12px;padding:18px 16px;text-align:center;margin-bottom:22px;">
+                  <span style="display:block;font-size:12px;color:#64748B;margin-bottom:6px;">Código de verificação:</span>
                   <span style="display:inline-block;font-size:32px;font-weight:700;letter-spacing:8px;color:#1D4ED8;font-family:'Courier New',Courier,monospace;">
-                    ${code}
+                    ${escapeHtml(code)}
                   </span>
                 </div>
                 <p style="margin:0 0 10px;font-size:13px;line-height:1.5;color:#475569;">
@@ -137,18 +159,27 @@ async function sendEmail({ to, subject, text, html }) {
   return response.json().catch(() => ({ ok: true }));
 }
 
-async function sendPasswordResetCodeEmail({ to, name, code }) {
+async function sendPasswordResetCodeEmail({ to, name, login, code }) {
+  const cleanLogin = login ? String(login).trim() : '';
+  const cleanName = name ? String(name).trim() : '';
+  const greetingName = cleanLogin || cleanName;
   const subject = 'Nota Fácil — Código para redefinição de senha';
-  const text = [
-    name ? `Olá, ${name}!` : 'Olá!',
+  const textLines = [
+    greetingName ? `Olá, ${greetingName}!` : 'Olá!',
     '',
+  ];
+  if (cleanLogin) {
+    textLines.push(`Seu login de acesso: ${cleanLogin}`);
+  }
+  textLines.push(
     `Seu código de 6 dígitos para redefinir sua senha no Nota Fácil é: ${code}`,
     '',
     'Este código expira em 15 minutos.',
-    'Se você não solicitou esta alteração, ignore este e-mail.',
-  ].join('\n');
+    'Se você não solicitou esta alteração, ignore este e-mail.'
+  );
+  const text = textLines.join('\n');
 
-  const html = buildResetPasswordHtml({ name, code });
+  const html = buildResetPasswordHtml({ name, login: cleanLogin, code });
 
   return sendEmail({ to, subject, text, html });
 }

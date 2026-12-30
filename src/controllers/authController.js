@@ -168,9 +168,22 @@ async function forgotPassword(req, res, next) {
       }
     );
 
+    let userLogin = '';
+    if (user.loginEncrypted) {
+      try {
+        userLogin = decryptAES256(user.loginEncrypted);
+      } catch (err) {
+        console.error(
+          'Erro ao descriptografar login para envio de e-mail:',
+          err?.message || err
+        );
+      }
+    }
+
     await sendPasswordResetCodeEmail({
       to: cleanEmail,
       name: user.name,
+      login: userLogin,
       code,
     });
 
