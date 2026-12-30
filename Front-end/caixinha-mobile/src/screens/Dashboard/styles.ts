@@ -128,6 +128,7 @@ export const CloseCycleButton = styled.Pressable`
   border-width: 1px;
   border-color: ${colors.dangerBorder};
   background-color: ${colors.background};
+  gap: 5px;
 `;
 
 export const CloseCycleButtonText = styled.Text`
@@ -281,6 +282,8 @@ export const GalleryActionButton = styled.Pressable`
 
 export const ModalRoot = styled.View`
   flex: 1;
+  width: 100%;
+  height: 100%;
   background-color: #000000;
 `;
 
@@ -438,6 +441,46 @@ export const PreviewSubtitle = styled.Text`
   font-size: 13px;
   font-weight: 600;
   color: ${colors.success};
+`;
+
+export const RemovePhotoButton = styled.TouchableOpacity`
+  flex-direction: row;
+  align-items: center;
+  align-self: flex-start;
+  gap: 4px;
+  margin-top: 6px;
+  padding-vertical: 2px;
+`;
+
+export const RemovePhotoButtonText = styled.Text`
+  font-size: 12px;
+  font-weight: 600;
+  color: ${colors.danger};
+`;
+
+export const ReplacePhotoRow = styled.View`
+  flex-direction: row;
+  gap: 8px;
+  margin-top: 10px;
+`;
+
+export const ReplacePhotoButton = styled.TouchableOpacity`
+  flex: 1;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 38px;
+  border-radius: 10px;
+  border-width: 1px;
+  border-color: ${colors.primary};
+  background-color: ${colors.background};
+`;
+
+export const ReplacePhotoButtonText = styled.Text`
+  font-size: 13px;
+  font-weight: 600;
+  color: ${colors.primary};
 `;
 
 export const ModalFieldGroup = styled.View<AutofillViewProps>`
@@ -653,4 +696,60 @@ export const ModalDangerButtonText = styled.Text`
   font-size: 15px;
   font-weight: 700;
   color: ${colors.background};
+`;
+
+/* Modal de Visualização de Imagem em Tela Cheia */
+
+export const ImagePreviewBackdrop = styled.Pressable`
+  flex: 1;
+  background-color: rgba(0, 0, 0, 0.92);
+  align-items: center;
+  justify-content: center;
+  padding-horizontal: 16px;
+`;
+
+export const ImagePreviewCloseButton = styled.TouchableOpacity`
+  position: absolute;
+  top: ${androidTopInset + 16}px;
+  right: 16px;
+  z-index: 2;
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+  padding-vertical: 8px;
+  padding-horizontal: 12px;
+  border-radius: 20px;
+  background-color: rgba(255, 255, 255, 0.16);
+`;
+
+export const ImagePreviewDeleteButton = styled.TouchableOpacity`
+  position: absolute;
+  top: ${androidTopInset + 16}px;
+  left: 16px;
+  z-index: 2;
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+  padding-vertical: 8px;
+  padding-horizontal: 12px;
+  border-radius: 20px;
+  background-color: rgba(220, 38, 38, 0.85);
+`;
+
+export const ImagePreviewCloseText = styled.Text`
+  color: ${colors.background};
+  font-size: 14px;
+  font-weight: 600;
+`;
+
+export const ImagePreviewBox = styled.Pressable`
+  width: 100%;
+  height: 80%;
+  align-items: center;
+  justify-content: center;
+`;
+
+export const ImagePreviewPhoto = styled.Image`
+  width: 100%;
+  height: 100%;
 `;

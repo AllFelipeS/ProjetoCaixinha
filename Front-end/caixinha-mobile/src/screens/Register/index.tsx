@@ -26,10 +26,17 @@ interface RegisterScreenProps {
   onBackToLogin?: () => void;
 }
 
-type FocusedField = "name" | "login" | "password" | "confirmPassword" | null;
+type FocusedField =
+  | "name"
+  | "company"
+  | "login"
+  | "password"
+  | "confirmPassword"
+  | null;
 
 export function RegisterScreen({ onBackToLogin }: RegisterScreenProps) {
   const [name, setName] = useState("");
+  const [company, setCompany] = useState("");
   const [login, setLogin] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -37,13 +44,21 @@ export function RegisterScreen({ onBackToLogin }: RegisterScreenProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const companyInputRef = useRef<ComponentRef<typeof Input>>(null);
   const loginInputRef = useRef<ComponentRef<typeof Input>>(null);
   const passwordInputRef = useRef<ComponentRef<typeof Input>>(null);
   const confirmPasswordInputRef = useRef<ComponentRef<typeof Input>>(null);
 
   async function handleRegister() {
     const trimmedName = name.trim();
+    const trimmedCompany = company.trim();
     const trimmedLogin = login.trim();
+
+    if (!trimmedCompany) {
+      Alert.alert("Atenção", "Informe o nome da empresa.");
+      setError("Informe o nome da empresa.");
+      return;
+    }
 
     if (!trimmedName || !trimmedLogin || !password || !confirmPassword) {
       setError("Preencha todos os campos obrigatórios.");
@@ -66,6 +81,7 @@ export function RegisterScreen({ onBackToLogin }: RegisterScreenProps) {
     try {
       await api.post("/auth/register", {
         name: trimmedName,
+        company: trimmedCompany,
         login: trimmedLogin,
         password,
       });
@@ -105,6 +121,27 @@ export function RegisterScreen({ onBackToLogin }: RegisterScreenProps) {
               onFocus={() => setFocusedField("name")}
               onBlur={() => setFocusedField(null)}
               placeholder="Seu nome completo"
+              placeholderTextColor={colors.textMuted}
+              autoCapitalize="words"
+              returnKeyType="next"
+              editable={!loading}
+              onSubmitEditing={() => companyInputRef.current?.focus()}
+            />
+          </FieldGroup>
+
+          <FieldGroup>
+            <Label>Empresa</Label>
+            <Input
+              ref={companyInputRef}
+              $isFocused={focusedField === "company"}
+              value={company}
+              onChangeText={(text) => {
+                setCompany(text);
+                if (error) setError(null);
+              }}
+              onFocus={() => setFocusedField("company")}
+              onBlur={() => setFocusedField(null)}
+              placeholder="Nome da empresa"
               placeholderTextColor={colors.textMuted}
               autoCapitalize="words"
               returnKeyType="next"

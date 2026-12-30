@@ -14,6 +14,8 @@ import React, {
 import {
   ActivityIndicator,
   Alert,
+  AppState,
+  AppStateStatus,
   BackHandler,
   FlatList,
   Keyboard,
@@ -21,7 +23,7 @@ import {
   Modal,
   Platform,
   Share,
-  StyleSheet,
+  TouchableOpacity,
 } from "react-native";
 import { api } from "../../services/api";
 import { colors } from "../../theme/colors";
@@ -63,6 +65,12 @@ import {
   HeaderColDesc,
   HeaderIcon,
   HeaderTitle,
+  ImagePreviewBackdrop,
+  ImagePreviewBox,
+  ImagePreviewCloseButton,
+  ImagePreviewCloseText,
+  ImagePreviewDeleteButton,
+  ImagePreviewPhoto,
   KeypadActionKeyText,
   KeypadContainer,
   KeypadDoneButton,
@@ -98,6 +106,11 @@ import {
   PreviewHeader,
   PreviewSubtitle,
   PreviewTextGroup,
+  RemovePhotoButton,
+  RemovePhotoButtonText,
+  ReplacePhotoButton,
+  ReplacePhotoButtonText,
+  ReplacePhotoRow,
   ScanFrame,
   SummaryActionsRow,
   SummaryCard,
@@ -314,11 +327,18 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  const [closeModalVisible, setCloseModalVisible] = useState(false);
+  const [deleteAllModalVisible, setDeleteAllModalVisible] = useState(false);
+  const [deletingAll, setDeletingAll] = useState(false);
+  const [deleteAllError, setDeleteAllError] = useState<string | null>(null);
   const [closing, setClosing] = useState(false);
   const [closeError, setCloseError] = useState<string | null>(null);
 
   const [isLogoutModalVisible, setIsLogoutModalVisible] = useState(false);
+  const [previewImageUri, setPreviewImageUri] = useState<string | null>(null);
+  const [removeImage, setRemoveImage] = useState(false);
+  const [awaitingWhatsAppReturn, setAwaitingWhatsAppReturn] = useState(false);
+  const [isPostExportModalVisible, setIsPostExportModalVisible] =
+    useState(false);
 
   const [permission, requestPermission] = useCameraPermissions();
   const cameraRef = useRef<CameraView>(null);
@@ -326,6 +346,10 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
   const cameraLayoutRef = useRef<LayoutRectangle | null>(null);
   const middleRowLayoutRef = useRef<LayoutRectangle | null>(null);
   const scanFrameLayoutRef = useRef<LayoutRectangle | null>(null);
+  const replacingPhotoInModalRef = useRef(false);
+  const appStateRef = useRef<AppStateStatus>(
+    (AppState.currentState as AppStateStatus) || "active",
+  );
 
   const fetchReceipts = useCallback(async (isRefresh = false) => {
     if (isRefresh) {
@@ -357,16 +381,56 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
   }, [fetchReceipts]);
 
   useEffect(() => {
+    const subscription = AppState.addEventListener("change", (nextAppState) => {
+      const previousState = appStateRef.current;
+      appStateRef.current = nextAppState;
+
+      if (
+        awaitingWhatsAppReturn &&
+        previousState !== "active" &&
+        nextAppState === "active"
+      ) {
+        setAwaitingWhatsAppReturn(false);
+        setCloseError(null);
+        setIsPostExportModalVisible(true);
+      }
+    });
+
+    return () => subscription.remove();
+  }, [awaitingWhatsAppReturn]);
+
+  useEffect(() => {
     const onBackPress = () => {
+      if (previewImageUri) {
+        setPreviewImageUri(null);
+        return true;
+      }
+
+      if (isPostExportModalVisible) {
+        if (!closing) {
+          setIsPostExportModalVisible(false);
+          setCloseError(null);
+        }
+        return true;
+      }
+
       if (isLogoutModalVisible) {
         setIsLogoutModalVisible(false);
         return true;
       }
 
-      if (closeModalVisible) {
-        if (!closing) {
-          setCloseModalVisible(false);
-          setCloseError(null);
+      if (deleteAllModalVisible) {
+        if (!deletingAll) {
+          setDeleteAllModalVisible(false);
+          setDeleteAllError(null);
+        }
+        return true;
+      }
+
+      if (cameraVisible) {
+        if (!capturing) {
+          replacingPhotoInModalRef.current = false;
+          setCameraVisible(false);
         }
         return true;
       }
@@ -376,6 +440,7 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
           setNewReceiptVisible(false);
           setEditingReceipt(null);
           setCapturedPhotoUri(null);
+          setRemoveImage(false);
           setDescription("");
           setAmountDigits("");
           setShowKeypad(false);
@@ -383,13 +448,7 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
           setComment("");
           setFocusedField(null);
           setSaveError(null);
-        }
-        return true;
-      }
-
-      if (cameraVisible) {
-        if (!capturing) {
-          setCameraVisible(false);
+          replacingPhotoInModalRef.current = false;
         }
         return true;
       }
@@ -407,10 +466,13 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
   }, [
     cameraVisible,
     capturing,
-    closeModalVisible,
     closing,
+    deleteAllModalVisible,
+    deletingAll,
     isLogoutModalVisible,
+    isPostExportModalVisible,
     newReceiptVisible,
+    previewImageUri,
     saving,
   ]);
 
@@ -425,10 +487,12 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
       const response = await api.get<WhatsappSummaryResponse>(
         "/receipts/whatsapp-summary",
       );
+      setAwaitingWhatsAppReturn(true);
       await Share.share({
         message: response.data.text,
       });
     } catch (err: any) {
+      setAwaitingWhatsAppReturn(false);
       const message =
         err?.response?.data?.message ||
         err?.message ||
@@ -439,15 +503,40 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
     }
   }
 
-  function handleOpenCloseModal() {
-    if (totalAmount === 0) return;
-    setCloseError(null);
-    setCloseModalVisible(true);
+  function handleOpenDeleteAllModal() {
+    if (receipts.length === 0) return;
+    setDeleteAllError(null);
+    setDeleteAllModalVisible(true);
   }
 
-  function handleCancelCloseModal() {
+  function handleCancelDeleteAllModal() {
+    if (deletingAll) return;
+    setDeleteAllModalVisible(false);
+    setDeleteAllError(null);
+  }
+
+  async function handleDeleteAllOpenReceipts() {
+    setDeleteAllError(null);
+    setDeletingAll(true);
+
+    try {
+      await api.delete("/receipts/open");
+      setDeleteAllModalVisible(false);
+      await fetchReceipts(true);
+    } catch (err: any) {
+      const message =
+        err?.response?.data?.message ||
+        err?.response?.data?.error ||
+        "Erro ao apagar notas em aberto.";
+      setDeleteAllError(message);
+    } finally {
+      setDeletingAll(false);
+    }
+  }
+
+  function handleDismissPostExportModal() {
     if (closing) return;
-    setCloseModalVisible(false);
+    setIsPostExportModalVisible(false);
     setCloseError(null);
   }
 
@@ -457,8 +546,8 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
 
     try {
       await api.post("/receipts/close");
-      setCloseModalVisible(false);
-      Alert.alert("Sucesso", "Caixinha zerado com sucesso!");
+      setIsPostExportModalVisible(false);
+      Alert.alert("Sucesso", "Período encerrado com sucesso!");
       await fetchReceipts(true);
     } catch (err: any) {
       const message =
@@ -471,10 +560,15 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
     }
   }
 
-  async function handleOpenCamera() {
-    if (permission?.granted) {
+  async function handleOpenCamera(isReplacingInModal = false) {
+    const startCamera = () => {
+      replacingPhotoInModalRef.current = isReplacingInModal;
       setCameraReady(false);
       setCameraVisible(true);
+    };
+
+    if (permission?.granted) {
+      startCamera();
       return;
     }
 
@@ -487,11 +581,16 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
       return;
     }
 
-    setCameraReady(false);
-    setCameraVisible(true);
+    startCamera();
   }
 
-  async function handlePickFromGallery() {
+  function handleCloseCameraModal() {
+    if (capturing) return;
+    replacingPhotoInModalRef.current = false;
+    setCameraVisible(false);
+  }
+
+  async function handlePickFromGallery(isReplacingInModal = false) {
     if (pickingGallery) return;
 
     const permissionResult =
@@ -529,16 +628,20 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
           },
         );
 
-        setEditingReceipt(null);
         setCapturedPhotoUri(manipulated.uri);
-        setDescription("");
-        setAmountDigits("");
-        setShowKeypad(false);
-        setDateInput(formatDateShort(new Date()));
-        setComment("");
+        setRemoveImage(false);
         setSaveError(null);
-        setFocusedField(null);
-        setNewReceiptVisible(true);
+
+        if (!isReplacingInModal) {
+          setEditingReceipt(null);
+          setDescription("");
+          setAmountDigits("");
+          setShowKeypad(false);
+          setDateInput(formatDateShort(new Date()));
+          setComment("");
+          setFocusedField(null);
+          setNewReceiptVisible(true);
+        }
       }
     } catch (err) {
       console.log("DETALHE ERRO GALERIA:", err);
@@ -588,18 +691,24 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
           },
         );
 
-        setEditingReceipt(null);
+        const isReplacing = replacingPhotoInModalRef.current;
+        replacingPhotoInModalRef.current = false;
+
         setCapturedPhotoUri(manipulated.uri);
-        setDescription("");
-        setAmountDigits("");
-        setShowKeypad(false);
-        setDateInput(formatDateShort(new Date()));
-        setComment("");
+        setRemoveImage(false);
         setSaveError(null);
+
+        if (!isReplacing) {
+          setEditingReceipt(null);
+          setDescription("");
+          setAmountDigits("");
+          setShowKeypad(false);
+          setDateInput(formatDateShort(new Date()));
+          setComment("");
+        }
+
         setCameraVisible(false);
-        setTimeout(() => {
-          setNewReceiptVisible(true);
-        }, 150);
+        setNewReceiptVisible(true);
       }
     } catch (err) {
       console.log("DETALHE ERRO CAPTURA/RECORTE:", err);
@@ -609,12 +718,21 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
     }
   }
 
+  function handleRemoveCurrentPhoto() {
+    setCapturedPhotoUri(null);
+    setRemoveImage(true);
+    setPreviewImageUri(null);
+    if (saveError) setSaveError(null);
+  }
+
   function handleOpenEditModal(item: ReceiptItem) {
     const cents = Number.isFinite(item.amount)
       ? Math.round(item.amount * 100)
       : 0;
+    replacingPhotoInModalRef.current = false;
     setEditingReceipt(item);
     setCapturedPhotoUri(item.imageUrl || null);
+    setRemoveImage(false);
     setDescription(item.description || "");
     setAmountDigits(cents > 0 ? String(cents) : "");
     setShowKeypad(false);
@@ -627,9 +745,11 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
 
   function handleCancelNewReceipt() {
     if (saving) return;
+    replacingPhotoInModalRef.current = false;
     setNewReceiptVisible(false);
     setEditingReceipt(null);
     setCapturedPhotoUri(null);
+    setRemoveImage(false);
     setDescription("");
     setAmountDigits("");
     setShowKeypad(false);
@@ -669,7 +789,7 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
     setFocusedField(null);
   }
 
-  async function handleSaveReceipt() {
+  async function submitReceipt(confirmDuplicate = false) {
     const trimmedDescription = description.trim();
     const parsedAmount = amountDigits ? parseInt(amountDigits, 10) / 100 : 0;
     const isoDate = parseDateToISO(dateInput);
@@ -703,12 +823,37 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
       const trimmedComment = comment.trim();
 
       if (editingReceipt) {
-        await api.put(`/receipts/${editingReceipt._id}`, {
-          description: trimmedDescription,
-          amount: parsedAmount,
-          comment: trimmedComment,
-          date: isoDate,
-        });
+        const hasNewLocalImage =
+          !!capturedPhotoUri && /^(file|content):/i.test(capturedPhotoUri);
+
+        if (hasNewLocalImage) {
+          const filename = capturedPhotoUri!.split("/").pop() || "nota.jpg";
+          const formData = new FormData();
+
+          formData.append("image", {
+            uri: capturedPhotoUri!,
+            name: filename,
+            type: resolveMimeType(filename),
+          } as any);
+          formData.append("description", trimmedDescription);
+          formData.append("amount", String(parsedAmount));
+          formData.append("date", isoDate);
+          formData.append("comment", trimmedComment);
+
+          await api.put(`/receipts/${editingReceipt._id}`, formData, {
+            headers: {
+              "Content-Type": "multipart/form-data",
+            },
+          });
+        } else {
+          await api.put(`/receipts/${editingReceipt._id}`, {
+            description: trimmedDescription,
+            amount: parsedAmount,
+            comment: trimmedComment,
+            date: isoDate,
+            ...(removeImage ? { removeImage: true } : {}),
+          });
+        }
       } else {
         const filename = capturedPhotoUri!.split("/").pop() || "nota.jpg";
         const formData = new FormData();
@@ -726,6 +871,10 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
           formData.append("comment", trimmedComment);
         }
 
+        if (confirmDuplicate) {
+          formData.append("confirmDuplicate", "true");
+        }
+
         await api.post("/receipts", formData, {
           headers: {
             "Content-Type": "multipart/form-data",
@@ -733,9 +882,11 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
         });
       }
 
+      replacingPhotoInModalRef.current = false;
       setNewReceiptVisible(false);
       setEditingReceipt(null);
       setCapturedPhotoUri(null);
+      setRemoveImage(false);
       setDescription("");
       setAmountDigits("");
       setShowKeypad(false);
@@ -745,6 +896,27 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
 
       await fetchReceipts(true);
     } catch (err: any) {
+      if (
+        err?.response?.status === 409 &&
+        err?.response?.data?.requiresConfirmation
+      ) {
+        Alert.alert(
+          "Possível duplicata",
+          err.response.data.message ||
+            "Você já lançou uma nota com o mesmo valor nesta data. Tem certeza que não é duplicata?",
+          [
+            { text: "Cancelar", style: "cancel" },
+            {
+              text: "Salvar mesmo assim",
+              onPress: () => {
+                submitReceipt(true);
+              },
+            },
+          ],
+        );
+        return;
+      }
+
       console.log(
         "DETALHE ERRO SALVAR NOTA:",
         err?.response?.status,
@@ -759,6 +931,10 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
     } finally {
       setSaving(false);
     }
+  }
+
+  function handleSaveReceipt() {
+    submitReceipt(false);
   }
 
   async function handleConfirmLogout() {
@@ -816,15 +992,20 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
             )}
           </ExportButton>
 
-          {totalAmount > 0 ? (
+          {receipts.length > 0 ? (
             <CloseCycleButton
-              onPress={handleOpenCloseModal}
-              disabled={closing}
+              onPress={handleOpenDeleteAllModal}
+              disabled={deletingAll}
               style={({ pressed }) => ({
-                opacity: pressed || closing ? 0.65 : 1,
+                opacity: pressed || deletingAll ? 0.65 : 1,
               })}
             >
-              <CloseCycleButtonText>Zerar</CloseCycleButtonText>
+              <Ionicons
+                name="trash-outline"
+                size={15}
+                color={colors.danger}
+              />
+              <CloseCycleButtonText>Apagar tudo</CloseCycleButtonText>
             </CloseCycleButton>
           ) : null}
         </SummaryActionsRow>
@@ -878,7 +1059,7 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
       <BottomBar>
         <BottomActionsRow>
           <CameraActionButton
-            onPress={handleOpenCamera}
+            onPress={() => handleOpenCamera(false)}
             style={({ pressed }) => ({
               backgroundColor: pressed ? colors.primaryPressed : colors.primary,
             })}
@@ -892,7 +1073,7 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
           </CameraActionButton>
 
           <GalleryActionButton
-            onPress={handlePickFromGallery}
+            onPress={() => handlePickFromGallery(false)}
             disabled={pickingGallery}
             accessibilityLabel="Adicionar comprovante da galeria"
             style={({ pressed }) => ({
@@ -911,20 +1092,25 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
 
       <Modal
         visible={cameraVisible}
-        animationType="slide"
-        onRequestClose={() => setCameraVisible(false)}
+        presentationStyle="fullScreen"
+        statusBarTranslucent
+        animationType="none"
+        onRequestClose={handleCloseCameraModal}
       >
         <ModalRoot
+          style={{ flex: 1, width: "100%", height: "100%" }}
           onLayout={(event) => {
             cameraLayoutRef.current = event.nativeEvent.layout;
           }}
         >
-          <CameraView
-            ref={cameraRef}
-            style={StyleSheet.absoluteFill}
-            facing="back"
-            onCameraReady={() => setCameraReady(true)}
-          />
+          {cameraVisible ? (
+            <CameraView
+              ref={cameraRef}
+              style={{ flex: 1, width: "100%", height: "100%" }}
+              facing="back"
+              onCameraReady={() => setCameraReady(true)}
+            />
+          ) : null}
 
           <CameraOverlay pointerEvents="box-none">
             <OverlayTop>
@@ -950,7 +1136,7 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
 
             <OverlayBottom>
               <ModalCancelButton
-                onPress={() => setCameraVisible(false)}
+                onPress={handleCloseCameraModal}
                 disabled={capturing}
               >
                 <ModalCancelText>Cancelar</ModalCancelText>
@@ -977,7 +1163,7 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
       </Modal>
 
       <Modal
-        visible={newReceiptVisible}
+        visible={newReceiptVisible && !cameraVisible}
         transparent
         animationType="fade"
         onRequestClose={handleCancelNewReceipt}
@@ -989,20 +1175,86 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
             <FormModalCard importantForAutofill="noExcludeDescendants">
               <PreviewHeader>
                 {capturedPhotoUri ? (
-                  <PhotoThumb
-                    source={{ uri: capturedPhotoUri }}
-                    resizeMode="cover"
-                  />
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    onPress={() => setPreviewImageUri(capturedPhotoUri)}
+                    accessibilityLabel="Ampliar foto da nota"
+                  >
+                    <PhotoThumb
+                      source={{ uri: capturedPhotoUri }}
+                      resizeMode="cover"
+                    />
+                  </TouchableOpacity>
                 ) : null}
                 <PreviewTextGroup>
                   <FormModalTitle>
                     {editingReceipt ? "Editar Nota" : "Nova Nota"}
                   </FormModalTitle>
                   <PreviewSubtitle>
-                    {editingReceipt
-                      ? "Atualize os dados da nota"
-                      : "Foto capturada com sucesso"}
+                    {capturedPhotoUri
+                      ? editingReceipt
+                        ? "Toque na foto para ampliar"
+                        : "Foto capturada com sucesso"
+                      : "Nenhuma foto selecionada"}
                   </PreviewSubtitle>
+
+                  {capturedPhotoUri ? (
+                    <RemovePhotoButton
+                      activeOpacity={0.75}
+                      disabled={saving}
+                      onPress={handleRemoveCurrentPhoto}
+                    >
+                      <Ionicons
+                        name="trash-outline"
+                        size={14}
+                        color={colors.danger}
+                      />
+                      <RemovePhotoButtonText>
+                        Excluir foto
+                      </RemovePhotoButtonText>
+                    </RemovePhotoButton>
+                  ) : (
+                    <ReplacePhotoRow>
+                      <ReplacePhotoButton
+                        activeOpacity={0.8}
+                        disabled={saving || pickingGallery}
+                        onPress={() => handleOpenCamera(true)}
+                      >
+                        <Ionicons
+                          name="camera-outline"
+                          size={16}
+                          color={colors.primary}
+                        />
+                        <ReplacePhotoButtonText>
+                          Tirar Foto
+                        </ReplacePhotoButtonText>
+                      </ReplacePhotoButton>
+
+                      <ReplacePhotoButton
+                        activeOpacity={0.8}
+                        disabled={saving || pickingGallery}
+                        onPress={() => handlePickFromGallery(true)}
+                      >
+                        {pickingGallery ? (
+                          <ActivityIndicator
+                            size="small"
+                            color={colors.primary}
+                          />
+                        ) : (
+                          <>
+                            <Ionicons
+                              name="images-outline"
+                              size={16}
+                              color={colors.primary}
+                            />
+                            <ReplacePhotoButtonText>
+                              Galeria
+                            </ReplacePhotoButtonText>
+                          </>
+                        )}
+                      </ReplacePhotoButton>
+                    </ReplacePhotoRow>
+                  )}
                 </PreviewTextGroup>
               </PreviewHeader>
 
@@ -1187,45 +1439,46 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
       </Modal>
 
       <Modal
-        visible={closeModalVisible}
+        visible={deleteAllModalVisible}
         transparent
         animationType="fade"
-        onRequestClose={handleCancelCloseModal}
+        onRequestClose={handleCancelDeleteAllModal}
       >
         <ConfirmModalOverlay>
           <ConfirmModalCard>
-            <ConfirmModalTitle>Fechar caixinha e zerar?</ConfirmModalTitle>
+            <ConfirmModalTitle>Apagar todas as notas?</ConfirmModalTitle>
             <ConfirmModalDescription>
-              {`Você já enviou o resumo no WhatsApp? Ao confirmar, o total acumulado de ${formatCurrency(totalAmount)} será zerado para iniciar um novo ciclo. As notas continuam salvas no histórico.`}
+              Isso vai excluir permanentemente todas as notas em aberto desta
+              lista. Essa ação não pode ser desfeita.
             </ConfirmModalDescription>
 
-            {closeError ? <ModalErrorText>{closeError}</ModalErrorText> : null}
+            {deleteAllError ? (
+              <ModalErrorText>{deleteAllError}</ModalErrorText>
+            ) : null}
 
             <ModalActionsRow>
               <ModalSecondaryButton
-                onPress={handleCancelCloseModal}
-                disabled={closing}
+                onPress={handleCancelDeleteAllModal}
+                disabled={deletingAll}
                 style={({ pressed }) => ({
-                  opacity: pressed || closing ? 0.65 : 1,
+                  opacity: pressed || deletingAll ? 0.65 : 1,
                 })}
               >
                 <ModalSecondaryButtonText>Cancelar</ModalSecondaryButtonText>
               </ModalSecondaryButton>
 
               <ModalDangerButton
-                onPress={handleCloseReceipts}
-                disabled={closing}
-                $disabled={closing}
+                onPress={handleDeleteAllOpenReceipts}
+                disabled={deletingAll}
+                $disabled={deletingAll}
                 style={({ pressed }) => ({
-                  opacity: pressed || closing ? 0.75 : 1,
+                  opacity: pressed || deletingAll ? 0.75 : 1,
                 })}
               >
-                {closing ? (
+                {deletingAll ? (
                   <ActivityIndicator color="#FFFFFF" size="small" />
                 ) : (
-                  <ModalDangerButtonText>
-                    Sim, zerar agora
-                  </ModalDangerButtonText>
+                  <ModalDangerButtonText>Apagar tudo</ModalDangerButtonText>
                 )}
               </ModalDangerButton>
             </ModalActionsRow>
@@ -1266,6 +1519,100 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
               >
                 <ModalDangerButtonText>Sim, sair</ModalDangerButtonText>
               </ModalDangerButton>
+            </ModalActionsRow>
+          </ConfirmModalCard>
+        </ConfirmModalOverlay>
+      </Modal>
+
+      <Modal
+        visible={!!previewImageUri}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPreviewImageUri(null)}
+      >
+        <ImagePreviewBackdrop onPress={() => setPreviewImageUri(null)}>
+          <ImagePreviewDeleteButton
+            activeOpacity={0.8}
+            onPress={handleRemoveCurrentPhoto}
+            accessibilityLabel="Excluir foto atual"
+          >
+            <Ionicons
+              name="trash-outline"
+              size={18}
+              color={colors.background}
+            />
+            <ImagePreviewCloseText>Excluir foto</ImagePreviewCloseText>
+          </ImagePreviewDeleteButton>
+
+          <ImagePreviewCloseButton
+            activeOpacity={0.8}
+            onPress={() => setPreviewImageUri(null)}
+            accessibilityLabel="Fechar visualização da imagem"
+          >
+            <Ionicons name="close" size={20} color={colors.background} />
+            <ImagePreviewCloseText>Fechar</ImagePreviewCloseText>
+          </ImagePreviewCloseButton>
+
+          {previewImageUri ? (
+            <ImagePreviewBox onPress={(event) => event.stopPropagation()}>
+              <ImagePreviewPhoto
+                source={{ uri: previewImageUri }}
+                resizeMode="contain"
+              />
+            </ImagePreviewBox>
+          ) : null}
+        </ImagePreviewBackdrop>
+      </Modal>
+
+      <Modal
+        visible={isPostExportModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={handleDismissPostExportModal}
+      >
+        <ConfirmModalOverlay>
+          <ConfirmModalCard>
+            <ConfirmModalTitle>
+              Você enviou o relatório no WhatsApp?
+            </ConfirmModalTitle>
+            <ConfirmModalDescription>
+              Se o envio foi concluído, zere o período agora para evitar somar
+              essas notas novamente no próximo relatório.
+            </ConfirmModalDescription>
+
+            {closeError ? <ModalErrorText>{closeError}</ModalErrorText> : null}
+
+            <ModalActionsRow>
+              <ModalSecondaryButton
+                onPress={handleDismissPostExportModal}
+                disabled={closing}
+                style={({ pressed }) => ({
+                  opacity: pressed || closing ? 0.65 : 1,
+                })}
+              >
+                <ModalSecondaryButtonText>
+                  Ainda não enviei
+                </ModalSecondaryButtonText>
+              </ModalSecondaryButton>
+
+              <ModalPrimaryButton
+                onPress={handleCloseReceipts}
+                disabled={closing}
+                $disabled={closing}
+                style={({ pressed }) => ({
+                  backgroundColor: pressed
+                    ? colors.primaryPressed
+                    : colors.primary,
+                })}
+              >
+                {closing ? (
+                  <ActivityIndicator color="#FFFFFF" size="small" />
+                ) : (
+                  <ModalPrimaryButtonText>
+                    Sim, zerar período
+                  </ModalPrimaryButtonText>
+                )}
+              </ModalPrimaryButton>
             </ModalActionsRow>
           </ConfirmModalCard>
         </ConfirmModalOverlay>
