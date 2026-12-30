@@ -10,7 +10,7 @@ const upload = multer({
   },
   fileFilter: (_req, file, cb) => {
     if (!ALLOWED_MIME_TYPES.includes(file.mimetype)) {
-      const error = new Error('Formato de imagem inválido. Envie apenas jpeg, jpg, png ou webp.');
+      const error = new Error('Formato inválido. Envie apenas imagens JPEG, PNG ou WEBP.');
       error.statusCode = 400;
       return cb(error, false);
     }

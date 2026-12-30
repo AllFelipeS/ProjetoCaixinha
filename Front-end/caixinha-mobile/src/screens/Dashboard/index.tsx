@@ -521,12 +521,15 @@ export function DashboardScreen({ onLogout }: DashboardScreenProps) {
 
     try {
       await api.delete("/receipts/open");
+      setReceipts([]);
+      setTotalAmount(0);
       setDeleteAllModalVisible(false);
       await fetchReceipts(true);
     } catch (err: any) {
       const message =
         err?.response?.data?.message ||
         err?.response?.data?.error ||
+        err?.message ||
         "Erro ao apagar notas em aberto.";
       setDeleteAllError(message);
     } finally {

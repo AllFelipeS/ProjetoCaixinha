@@ -12,29 +12,43 @@ function generateToken(user) {
 
 async function register(req, res, next) {
   try {
-    const { name, login, password, role } = req.body;
+    const { name, company, login, password, role } = req.body || {};
 
-    if (!name || !login || !password) {
-      return res.status(400).json({ message: 'Nome, login e senha são obrigatórios.' });
+    if (
+      typeof name !== 'string' ||
+      typeof company !== 'string' ||
+      typeof login !== 'string' ||
+      typeof password !== 'string'
+    ) {
+      return res.status(400).json({ message: 'Nome, empresa, login e senha inválidos.' });
+    }
+
+    const cleanName = name.trim();
+    const cleanCompany = company.trim();
+    const cleanLogin = login.trim().toLowerCase();
+
+    if (!cleanName || !cleanCompany || !cleanLogin || !password) {
+      return res.status(400).json({ message: 'Nome, empresa, login e senha são obrigatórios.' });
     }
 
     if (password.length < 6) {
       return res.status(400).json({ message: 'A senha deve ter pelo menos 6 caracteres.' });
     }
 
-    const normalizedLogin = String(login).trim().toLowerCase();
-    const loginHash = createBlindIndex(normalizedLogin);
+    const loginHash = createBlindIndex(cleanLogin);
 
     const existingUser = await User.findOne({ loginHash });
     if (existingUser) {
       return res.status(409).json({ message: 'Login já cadastrado.' });
     }
 
-    const loginEncrypted = encryptAES256(normalizedLogin);
-    const allowedRole = role === 'admin' ? 'admin' : 'user';
+    const loginEncrypted = encryptAES256(cleanLogin);
+    const allowedRole = typeof role === 'string' && role === 'admin' ? 'admin' : 'user';
 
     const user = await User.create({
-      name: String(name).trim(),
+      name: cleanName,
+      company: cleanCompany,
+      companyNormalized: cleanCompany.toLowerCase(),
       loginEncrypted,
       loginHash,
       password,
@@ -48,7 +62,8 @@ async function register(req, res, next) {
       user: {
         id: user._id,
         name: user.name,
-        login: normalizedLogin,
+        company: user.company,
+        login: cleanLogin,
         role: user.role,
       },
     });
@@ -59,17 +74,23 @@ async function register(req, res, next) {
 
 async function login(req, res, next) {
   try {
-    const { login: userLogin, password } = req.body;
+    const { login: userLogin, password } = req.body || {};
 
-    if (!userLogin || !password) {
+    if (typeof userLogin !== 'string' || typeof password !== 'string') {
+      return res.status(400).json({ message: 'Login e senha inválidos.' });
+    }
+
+    const cleanLogin = userLogin.trim().toLowerCase();
+
+    if (!cleanLogin || !password) {
       return res.status(400).json({ message: 'Login e senha são obrigatórios.' });
     }
 
-    const loginHash = createBlindIndex(String(userLogin));
+    const loginHash = createBlindIndex(cleanLogin);
     const user = await User.findOne({ loginHash }).select('+password');
 
     if (!user || !(await user.comparePassword(password))) {
-      return res.status(401).json({ message: 'Credenciais inválidas.' });
+      return res.status(401).json({ message: 'Login ou senha inválidos.' });
     }
 
     const token = generateToken(user);
@@ -80,6 +101,7 @@ async function login(req, res, next) {
       user: {
         id: user._id,
         name: user.name,
+        company: user.company || '',
         login: decryptedLogin,
         role: user.role,
       },

@@ -21,7 +21,10 @@ async function authMiddleware(req, res, next) {
     req.user = user;
     return next();
   } catch (error) {
-    return res.status(401).json({ message: 'Token inválido ou expirado.' });
+    if (error.name === 'TokenExpiredError') {
+      return res.status(401).json({ message: 'Sessão expirada. Faça login novamente.' });
+    }
+    return res.status(401).json({ message: 'Token inválido.' });
   }
 }
 

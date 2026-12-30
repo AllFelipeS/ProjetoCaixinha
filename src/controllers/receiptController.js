@@ -6,7 +6,7 @@ function uploadToCloudinary(fileBuffer) {
   return new Promise((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream(
       {
-        folder: 'projeto-caixinha',
+        folder: 'nota-facil',
         resource_type: 'image',
       },
       (error, result) => {
@@ -17,6 +17,27 @@ function uploadToCloudinary(fileBuffer) {
 
     stream.end(fileBuffer);
   });
+}
+
+function extractPublicIdFromUrl(imageUrl) {
+  if (!imageUrl || typeof imageUrl !== 'string') return null;
+  const match = imageUrl.match(/\/upload\/(?:v\d+\/)?(.+?)\.[a-zA-Z0-9]+(?:\?.*)?$/);
+  return match ? match[1] : null;
+}
+
+async function destroyFromCloudinary(publicId) {
+  if (!publicId) return;
+  try {
+    const result = await cloudinary.uploader.destroy(publicId, { resource_type: 'image' });
+    if (result && result.result && result.result !== 'ok' && result.result !== 'not found') {
+      console.warn(`Aviso ao remover imagem no Cloudinary (${publicId}):`, result);
+    }
+  } catch (err) {
+    console.error(
+      `Erro ao remover imagem antiga no Cloudinary (${publicId}):`,
+      err?.message || err
+    );
+  }
 }
 
 const currencyFormatter = new Intl.NumberFormat('pt-BR', {
@@ -30,6 +51,21 @@ const dateFormatter = new Intl.DateTimeFormat('pt-BR', {
   year: 'numeric',
   timeZone: 'America/Sao_Paulo',
 });
+
+const brIsoDateFormatter = new Intl.DateTimeFormat('en-CA', {
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  timeZone: 'America/Sao_Paulo',
+});
+
+function getBrazilDayRange(date) {
+  const isoDay = brIsoDateFormatter.format(date);
+  return {
+    dayStart: new Date(`${isoDay}T00:00:00.000-03:00`),
+    dayEnd: new Date(`${isoDay}T23:59:59.999-03:00`),
+  };
+}
 
 function parseDateFilter(startDate, endDate) {
   const range = {};
@@ -56,8 +92,30 @@ function parseDateFilter(startDate, endDate) {
   return { range: Object.keys(range).length ? range : null };
 }
 
-function buildMatchFilter(req) {
-  const { startDate, endDate, userId } = req.query;
+function parseReceiptDate(raw) {
+  if (raw === undefined || raw === null || raw === '') {
+    return { date: null };
+  }
+
+  const trimmed = String(raw).trim();
+  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(trimmed)
+    ? `${trimmed}T12:00:00.000Z`
+    : trimmed;
+
+  const parsed = new Date(normalized);
+  if (Number.isNaN(parsed.getTime())) {
+    return { error: 'Data da nota inválida.' };
+  }
+
+  return { date: parsed };
+}
+
+const OPEN_STATUS_FILTER = {
+  $or: [{ status: 'open' }, { status: { $exists: false } }, { status: null }],
+};
+
+function buildMatchFilter(req, { allowStatusQuery = true } = {}) {
+  const { startDate, endDate, userId, status } = req.query;
   const { range, error } = parseDateFilter(startDate, endDate);
 
   if (error) {
@@ -75,11 +133,19 @@ function buildMatchFilter(req) {
     match.userId = new mongoose.Types.ObjectId(userId);
   }
 
-  if (range) {
-    match.capturedAt = range;
+  if (allowStatusQuery && status) {
+    if (status === 'closed') {
+      match.status = 'closed';
+    } else if (status === 'open') {
+      Object.assign(match, OPEN_STATUS_FILTER);
+    } else {
+      return { error: "Parâmetro status inválido. Use 'open' ou 'closed'." };
+    }
+  } else {
+    Object.assign(match, OPEN_STATUS_FILTER);
   }
 
-  return { match };
+  return { match, dateRange: range };
 }
 
 async function createReceipt(req, res, next) {
@@ -88,29 +154,63 @@ async function createReceipt(req, res, next) {
       return res.status(400).json({ message: 'A imagem do cupom fiscal é obrigatória.' });
     }
 
-    const { amount, capturedAt, description } = req.body;
+    const { amount, date, capturedAt, description, comment, confirmDuplicate } =
+      req.body || {};
 
     const numericAmount = Number(amount);
     if (amount === undefined || amount === null || amount === '' || !Number.isFinite(numericAmount) || numericAmount < 0) {
       return res.status(400).json({ message: 'O campo amount deve ser um número válido maior ou igual a zero.' });
     }
 
-    let parsedDate;
-    if (capturedAt !== undefined && capturedAt !== null && capturedAt !== '') {
-      parsedDate = new Date(capturedAt);
-      if (Number.isNaN(parsedDate.getTime())) {
-        return res.status(400).json({ message: 'O campo capturedAt é inválido.' });
-      }
+    const rawDate = date !== undefined && date !== null && date !== '' ? date : capturedAt;
+    const { date: parsedDate, error: dateError } = parseReceiptDate(rawDate);
+    if (dateError) {
+      return res.status(400).json({ message: dateError });
+    }
+
+    const receiptDate = parsedDate || new Date();
+    const { dayStart, dayEnd } = getBrazilDayRange(receiptDate);
+
+    const existingDuplicate = await Receipt.exists({
+      userId: req.user._id,
+      amount: numericAmount,
+      $or: [
+        { date: { $gte: dayStart, $lte: dayEnd } },
+        { date: { $exists: false }, capturedAt: { $gte: dayStart, $lte: dayEnd } },
+      ],
+    });
+
+    const isDuplicateConfirmed =
+      confirmDuplicate === true || confirmDuplicate === 'true';
+
+    if (existingDuplicate && !isDuplicateConfirmed) {
+      const formattedAmount = currencyFormatter.format(numericAmount);
+      const formattedDate = dateFormatter.format(receiptDate);
+
+      return res.status(409).json({
+        requiresConfirmation: true,
+        message: `Você já lançou uma nota de ${formattedAmount} na data ${formattedDate}. Tem certeza que não é duplicata?`,
+      });
     }
 
     const uploadResult = await uploadToCloudinary(req.file.buffer);
 
+    const userCompany = req.user.company ? String(req.user.company).trim() : '';
+    const userCompanyNormalized =
+      req.user.companyNormalized || userCompany.toLowerCase();
+
     const receipt = await Receipt.create({
       userId: req.user._id,
+      company: userCompany,
+      companyNormalized: userCompanyNormalized,
       amount: numericAmount,
-      capturedAt: parsedDate || new Date(),
+      date: receiptDate,
+      capturedAt: receiptDate,
       imageUrl: uploadResult.secure_url,
+      imagePublicId: uploadResult.public_id || null,
       description: description ? String(description).trim() : '',
+      comment: comment ? String(comment).trim() : '',
+      isPossibleDuplicate: Boolean(existingDuplicate),
     });
 
     return res.status(201).json(receipt);
@@ -119,16 +219,118 @@ async function createReceipt(req, res, next) {
   }
 }
 
+async function updateReceipt(req, res, next) {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(404).json({ message: 'Nota não encontrada ou já fechada.' });
+    }
+
+    const receipt = await Receipt.findOne({
+      _id: id,
+      userId: req.user._id,
+      ...OPEN_STATUS_FILTER,
+    });
+
+    if (!receipt) {
+      return res.status(404).json({ message: 'Nota não encontrada ou já fechada.' });
+    }
+
+    const { description, amount, comment, date, removeImage } = req.body || {};
+
+    if (description !== undefined) {
+      const trimmedDescription = String(description).trim();
+      if (!trimmedDescription) {
+        return res.status(400).json({ message: 'A descrição da nota não pode ficar vazia.' });
+      }
+      receipt.description = trimmedDescription;
+    }
+
+    if (amount !== undefined) {
+      const numericAmount = Number(amount);
+      if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+        return res.status(400).json({ message: 'O campo amount deve ser um número válido maior que zero.' });
+      }
+      receipt.amount = numericAmount;
+    }
+
+    if (comment !== undefined) {
+      receipt.comment = comment === null ? '' : String(comment).trim();
+    }
+
+    if (date !== undefined) {
+      const { date: parsedDate, error: dateError } = parseReceiptDate(date);
+      if (dateError || !parsedDate) {
+        return res.status(400).json({ message: dateError || 'Data da nota inválida.' });
+      }
+      receipt.date = parsedDate;
+      receipt.capturedAt = parsedDate;
+    }
+
+    const oldPublicId =
+      receipt.imagePublicId || extractPublicIdFromUrl(receipt.imageUrl);
+    const shouldRemoveImage =
+      removeImage === true ||
+      removeImage === 'true' ||
+      removeImage === '1' ||
+      removeImage === 1;
+
+    let publicIdToDelete = null;
+
+    if (req.file) {
+      const uploadResult = await uploadToCloudinary(req.file.buffer);
+      receipt.imageUrl = uploadResult.secure_url;
+      receipt.imagePublicId = uploadResult.public_id || null;
+
+      if (oldPublicId && oldPublicId !== receipt.imagePublicId) {
+        publicIdToDelete = oldPublicId;
+      }
+    } else if (shouldRemoveImage) {
+      receipt.imageUrl = '';
+      receipt.imagePublicId = null;
+
+      if (oldPublicId) {
+        publicIdToDelete = oldPublicId;
+      }
+    }
+
+    await receipt.save();
+
+    if (publicIdToDelete) {
+      await destroyFromCloudinary(publicIdToDelete);
+    }
+
+    return res.status(200).json(receipt);
+  } catch (error) {
+    return next(error);
+  }
+}
+
 async function getDashboard(req, res, next) {
   try {
-    const { match, error } = buildMatchFilter(req);
+    const { match, dateRange, error } = buildMatchFilter(req);
     if (error) {
       return res.status(400).json({ message: error });
     }
 
-    const [result] = await Receipt.aggregate([
+    const pipeline = [
       { $match: match },
-      { $sort: { capturedAt: -1, createdAt: -1 } },
+      {
+        $addFields: {
+          effectiveDate: {
+            $ifNull: ['$date', { $ifNull: ['$capturedAt', '$createdAt'] }],
+          },
+        },
+      },
+    ];
+
+    if (dateRange) {
+      pipeline.push({ $match: { effectiveDate: dateRange } });
+    }
+
+    pipeline.push(
+      { $sort: { effectiveDate: 1, createdAt: 1 } },
       {
         $lookup: {
           from: 'users',
@@ -147,15 +349,21 @@ async function getDashboard(req, res, next) {
       {
         $facet: {
           receipts: [
+            { $sort: { effectiveDate: 1, createdAt: 1 } },
             {
               $project: {
                 _id: 1,
                 userId: 1,
                 userName: '$user.name',
                 amount: 1,
-                capturedAt: 1,
+                date: '$effectiveDate',
+                capturedAt: '$effectiveDate',
                 imageUrl: 1,
                 description: 1,
+                comment: 1,
+                isPossibleDuplicate: 1,
+                status: 1,
+                closedAt: 1,
                 createdAt: 1,
                 updatedAt: 1,
               },
@@ -171,8 +379,10 @@ async function getDashboard(req, res, next) {
             },
           ],
         },
-      },
-    ]);
+      }
+    );
+
+    const [result] = await Receipt.aggregate(pipeline);
 
     const summary = result?.summary?.[0] || { totalAmount: 0, count: 0 };
 
@@ -192,14 +402,28 @@ async function getDashboard(req, res, next) {
 
 async function getWhatsappSummary(req, res, next) {
   try {
-    const { match, error } = buildMatchFilter(req);
+    const { match, dateRange, error } = buildMatchFilter(req);
     if (error) {
       return res.status(400).json({ message: error });
     }
 
-    const [result] = await Receipt.aggregate([
+    const pipeline = [
       { $match: match },
-      { $sort: { capturedAt: 1, createdAt: 1 } },
+      {
+        $addFields: {
+          effectiveDate: {
+            $ifNull: ['$date', { $ifNull: ['$capturedAt', '$createdAt'] }],
+          },
+        },
+      },
+    ];
+
+    if (dateRange) {
+      pipeline.push({ $match: { effectiveDate: dateRange } });
+    }
+
+    pipeline.push(
+      { $sort: { effectiveDate: 1, createdAt: 1 } },
       {
         $lookup: {
           from: 'users',
@@ -218,12 +442,16 @@ async function getWhatsappSummary(req, res, next) {
       {
         $facet: {
           receipts: [
+            { $sort: { effectiveDate: 1, createdAt: 1 } },
             {
               $project: {
                 amount: 1,
-                capturedAt: 1,
+                date: '$effectiveDate',
+                capturedAt: '$effectiveDate',
                 imageUrl: 1,
                 description: 1,
+                comment: 1,
+                isPossibleDuplicate: 1,
                 userName: '$user.name',
               },
             },
@@ -238,44 +466,66 @@ async function getWhatsappSummary(req, res, next) {
             },
           ],
         },
-      },
-    ]);
+      }
+    );
+
+    const [result] = await Receipt.aggregate(pipeline);
 
     const receipts = result?.receipts || [];
     const summary = result?.summary?.[0] || { totalAmount: 0, count: 0 };
     const totalAmount = Number(summary.totalAmount.toFixed(2));
 
+    const currentDate = new Date();
+    const monthName = currentDate.toLocaleString('pt-BR', {
+      month: 'long',
+      timeZone: 'America/Sao_Paulo',
+    });
+    const formattedPeriod = `${monthName.charAt(0).toUpperCase() + monthName.slice(1)}/${currentDate.getFullYear()}`;
+
     const periodLabel =
       req.query.startDate || req.query.endDate
         ? `${req.query.startDate || '...'} até ${req.query.endDate || '...'}`
-        : 'Todo o período';
+        : formattedPeriod;
 
-    const lines = [
-      '*Resumo - Projeto Caixinha*',
-      `Período: ${periodLabel}`,
-      '',
-    ];
+    const header = `*Nota Fácil*\nPeríodo: ${periodLabel}`;
 
+    let body;
     if (receipts.length === 0) {
-      lines.push('Nenhuma nota fiscal registrada neste período.');
+      body = 'Nenhuma nota fiscal registrada neste período.';
     } else {
-      receipts.forEach((item, index) => {
-        const dateStr = dateFormatter.format(new Date(item.capturedAt));
+      const formattedReceipts = receipts.map((item, index) => {
+        const dateStr = dateFormatter.format(new Date(item.date));
         const amountStr = currencyFormatter.format(item.amount);
         const desc = item.description || 'Sem descrição';
         const author = item.userName ? ` (${item.userName})` : '';
+        const comment = item.comment ? item.comment.trim() : '';
 
-        lines.push(`${index + 1}. *${dateStr}* - ${desc}${author}`);
-        lines.push(`   Valor: ${amountStr}`);
-        lines.push(`   Foto: ${item.imageUrl}`);
+        const itemLines = [
+          `${index + 1}. *${dateStr}* - ${desc}${author}`,
+          `   Valor: ${amountStr}`,
+        ];
+        if (comment) {
+          itemLines.push(`   Obs.: ${comment}`);
+        }
+        if (item.imageUrl) {
+          itemLines.push(`   Foto: ${item.imageUrl}`);
+        }
+        if (item.isPossibleDuplicate) {
+          itemLines.push('   ⚠️ _[Possível duplicata de nota já lançada]_');
+        }
+
+        return itemLines.join('\n');
       });
+
+      body = formattedReceipts.join('\n\n\n');
     }
 
-    lines.push('');
-    lines.push(`Quantidade de notas: *${summary.count}*`);
-    lines.push(`*Total Geral: ${currencyFormatter.format(totalAmount)}*`);
+    const footer = [
+      `Quantidade de notas: *${summary.count}*`,
+      `*Total Geral: ${currencyFormatter.format(totalAmount)}*`,
+    ].join('\n');
 
-    const text = lines.join('\n');
+    const text = `${header}\n\n${body}\n\n${footer}`;
 
     return res.status(200).json({
       count: summary.count,
@@ -288,8 +538,86 @@ async function getWhatsappSummary(req, res, next) {
   }
 }
 
+async function closeReceipts(req, res, next) {
+  try {
+    const filter = {
+      userId: req.user._id,
+      ...OPEN_STATUS_FILTER,
+    };
+
+    const result = await Receipt.updateMany(filter, {
+      $set: {
+        status: 'closed',
+        closedAt: new Date(),
+      },
+    });
+
+    if (result.modifiedCount === 0) {
+      return res.status(400).json({
+        message: 'Não há notas em aberto para zerar.',
+      });
+    }
+
+    return res.status(200).json({
+      message: 'Caixinha fechado com sucesso.',
+      closedCount: result.modifiedCount,
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function deleteOpenReceipts(req, res, next) {
+  try {
+    const filter = {
+      userId: req.user._id,
+      ...OPEN_STATUS_FILTER,
+    };
+
+    const openReceipts = await Receipt.find(filter).select('_id imagePublicId imageUrl');
+
+    if (openReceipts.length === 0) {
+      return res.status(200).json({
+        message: 'Notas em aberto apagadas com sucesso.',
+        deletedCount: 0,
+      });
+    }
+
+    const receiptIds = openReceipts.map((item) => item._id);
+    const publicIds = [
+      ...new Set(
+        openReceipts
+          .map((item) => item.imagePublicId || extractPublicIdFromUrl(item.imageUrl))
+          .filter(Boolean)
+      ),
+    ];
+
+    const deleteResult = await Receipt.deleteMany({
+      _id: { $in: receiptIds },
+      userId: req.user._id,
+      ...OPEN_STATUS_FILTER,
+    });
+
+    if (publicIds.length > 0) {
+      await Promise.allSettled(
+        publicIds.map((publicId) => destroyFromCloudinary(publicId))
+      );
+    }
+
+    return res.status(200).json({
+      message: 'Notas em aberto apagadas com sucesso.',
+      deletedCount: deleteResult.deletedCount,
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
 module.exports = {
   createReceipt,
+  updateReceipt,
   getDashboard,
   getWhatsappSummary,
+  closeReceipts,
+  deleteOpenReceipts,
 };

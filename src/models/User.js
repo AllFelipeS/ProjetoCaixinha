@@ -8,6 +8,18 @@ const userSchema = new mongoose.Schema(
       required: true,
       trim: true,
     },
+    company: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    companyNormalized: {
+      type: String,
+      required: true,
+      trim: true,
+      lowercase: true,
+      index: true,
+    },
     loginEncrypted: {
       type: String,
       required: true,
