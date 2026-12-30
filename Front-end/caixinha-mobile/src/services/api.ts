@@ -9,11 +9,11 @@ export const USER_STORAGE_KEY = "nota_facil_user";
 
 // IMPORTANTE: No Expo rodando em celular físico, não use "localhost" ou "127.0.0.1".
 // Substitua pelo IP local da sua máquina na rede Wi-Fi (ex: http://192.168.0.10:3000/api).
-export const API_BASE_URL = "http://192.168.1.209:3000/api";
+export const API_BASE_URL = "https://nota-facil-api-2so9.onrender.com/api";
 
 export const api = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 15000,
+  timeout: 45000,
   headers: {
     "Content-Type": "application/json",
   },
