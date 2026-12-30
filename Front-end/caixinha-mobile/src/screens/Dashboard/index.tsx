@@ -306,7 +306,7 @@ function formatWhatsappMessage(
 
 const LIMIT_AMOUNT = 200;
 const MAX_CROP_WIDTH = 1080;
-const SUPPORT_EMAIL = "alfelipesilva1992@gmail.com";
+const SUPPORT_EMAIL = "suporte.notafacil@gmail.com";
 const appIcon = require("../../../assets/IconNota.jpeg");
 const appConfig = require("../../../app.json");
 const APP_VERSION: string = appConfig?.expo?.version || "1.0.0";

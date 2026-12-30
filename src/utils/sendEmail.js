@@ -1,26 +1,31 @@
-const nodemailer = require('nodemailer');
+const BREVO_API_URL = 'https://api.brevo.com/v3/smtp/email';
 
-function getTransporter() {
-  const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS } = process.env;
+function parseSender(rawFrom) {
+  const value = typeof rawFrom === 'string' ? rawFrom.trim() : '';
 
-  if (!SMTP_HOST || !SMTP_PORT || !SMTP_USER || !SMTP_PASS) {
+  if (!value) {
     throw new Error(
-      'Configuração SMTP incompleta. Defina SMTP_HOST, SMTP_PORT, SMTP_USER e SMTP_PASS.'
+      'Variável de ambiente EMAIL_FROM não definida. Informe o remetente validado no Brevo.'
     );
   }
 
-  const port = Number(SMTP_PORT);
-  const secure = port === 465;
+  const match = value.match(/^(.*?)\s*<([^<>]+)>$/);
+  if (match) {
+    const name = match[1].trim().replace(/^["']|["']$/g, '').trim();
+    const email = match[2].trim();
 
-  return nodemailer.createTransport({
-    host: SMTP_HOST,
-    port,
-    secure,
-    auth: {
-      user: SMTP_USER,
-      pass: SMTP_PASS,
-    },
-  });
+    if (!email) {
+      throw new Error('Formato inválido na variável de ambiente EMAIL_FROM.');
+    }
+
+    return name ? { name, email } : { email };
+  }
+
+  const email = value.replace(/^["']|["']$/g, '').trim();
+  return {
+    name: 'Nota Fácil',
+    email,
+  };
 }
 
 function buildResetPasswordHtml({ name, code }) {
@@ -84,16 +89,52 @@ function buildResetPasswordHtml({ name, code }) {
 }
 
 async function sendEmail({ to, subject, text, html }) {
-  const transporter = getTransporter();
-  const from = process.env.EMAIL_FROM || process.env.SMTP_USER;
+  const apiKey = process.env.BREVO_API_KEY ? process.env.BREVO_API_KEY.trim() : '';
 
-  return transporter.sendMail({
-    from,
-    to,
+  if (!apiKey) {
+    throw new Error(
+      'Variável de ambiente BREVO_API_KEY não configurada no servidor.'
+    );
+  }
+
+  const sender = parseSender(process.env.EMAIL_FROM);
+  const recipients = Array.isArray(to)
+    ? to.map((item) => (typeof item === 'string' ? { email: item.trim() } : item))
+    : [{ email: String(to).trim() }];
+
+  const payload = {
+    sender,
+    to: recipients,
     subject,
-    text,
-    html,
+    htmlContent: html || text || '',
+  };
+
+  if (text) {
+    payload.textContent = text;
+  }
+
+  const response = await fetch(BREVO_API_URL, {
+    method: 'POST',
+    headers: {
+      'api-key': apiKey,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify(payload),
   });
+
+  if (!response.ok) {
+    const responseBody = await response.text().catch(() => '');
+    console.error(
+      `Erro ao enviar e-mail via Brevo API (status ${response.status}):`,
+      responseBody
+    );
+    throw new Error(
+      `Falha ao enviar e-mail pelo Brevo (HTTP ${response.status}).`
+    );
+  }
+
+  return response.json().catch(() => ({ ok: true }));
 }
 
 async function sendPasswordResetCodeEmail({ to, name, code }) {
